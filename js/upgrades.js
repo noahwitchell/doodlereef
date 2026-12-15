@@ -7,6 +7,7 @@ export const LADDER = [
   { at: 6, id: 'crab', type: 'species', name: 'Crab', blurb: 'Scuttles along the sand and snacks on food that reaches the floor.' },
   { at: 7, id: 'pearl', type: 'toy', name: 'Pearl Race', blurb: 'A treasure chest for the sand. Tap it: the first fish to the pearl wins and shows off.' },
   { at: 8, id: 'seahorse', type: 'species', name: 'Seahorse', blurb: 'Bobs upright and drifts slowly. Draw it standing tall.' },
+  { at: 9, id: 'octopus', type: 'species', name: 'Octopus', blurb: 'Jets around with wiggly arms. Draw a round head and eight arms (try the Tentacle brush).' },
   { at: 10, id: 'turtle', type: 'species', name: 'Sea Turtle', blurb: 'A big, slow, steady swimmer. Draw it side-on, flippers out.' },
 ];
 export const SPECIES_LIST = [{ id: 'fish', name: 'Fish', at: 0 }, ...LADDER.filter(l => l.type === 'species')];

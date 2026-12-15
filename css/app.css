@@ -149,3 +149,33 @@ button { font: inherit; color: inherit; }
 .unlock-blurb { color: var(--dim); margin-bottom: 20px; line-height: 1.4; }
 .unlock .btns { display: flex; justify-content: center; gap: 10px; margin: 0; }
 @keyframes pop { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+
+/* ---------- drawing options, guide menu, music, backup ---------- */
+.guide-wrap { position: relative; flex: none; }
+.guide-chip { min-width: 150px; justify-content: center; }
+.guide-menu { position: fixed; z-index: 30; margin-top: 6px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 10px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 12px 40px rgba(0,0,0,.5); width: 260px; }
+.guide-menu .chip { justify-content: center; }
+.opt-chip { flex: none; min-width: 120px; justify-content: center; }
+.music-chip { min-width: 66px; justify-content: center; }
+#stack { transform-origin: 50% 50%; will-change: transform; }
+.paper { overflow: hidden; }
+.pop { position: fixed; z-index: 30; top: calc(58px + var(--safe-t)); right: 12px; width: 260px; padding: 12px; background: var(--panel);
+  border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 12px 40px rgba(0,0,0,.5); }
+.pop-list { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 12px; }
+.pop-list .chip { justify-content: flex-start; height: auto; min-height: 44px; padding: 6px 12px; flex-direction: column; align-items: flex-start; }
+.pop-list .chip small { color: var(--dim); font-size: 11.5px; font-weight: 400; }
+.vol { display: flex; align-items: center; gap: 10px; color: var(--dim); font-size: 13px; }
+.vol input { flex: 1; }
+.btns.left { justify-content: flex-start; flex-wrap: wrap; }
+@media (max-width: 700px) { .opt-chip { min-width: 0; padding: 0 10px; font-size: 12.5px; } .guide-chip { min-width: 120px; } }
+.chip .sm { display: none; }
+@media (max-width: 700px) {
+  .hud-btns .chip { padding: 0 7px; }
+  .hud-btns { gap: 3px; }
+  .chip .lg { display: none; } .chip .sm { display: inline; }
+  .hud-btns .music-chip { min-width: 34px; font-size: 16px; }
+  .draw-bottom { flex-wrap: wrap; row-gap: 6px; }
+  .draw-bottom .swatches { flex-basis: 100%; }
+  .draw-bottom .size { flex: 1; }
+}

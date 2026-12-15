@@ -4,7 +4,11 @@ const W = 1200, H = 800;
 const COLORS = ['#ffffff', '#1b1b24', '#ff5a5f', '#ff8a3c', '#ffc93c', '#fff27a', '#8ee05a', '#2ec4a6',
   '#5fd6e4', '#3a8dff', '#5b5bff', '#a26bff', '#ff6bd6', '#ffb3c7', '#c58a5a', '#7a8794'];
 const HOLD_MS = 550;          // hold still this long mid-stroke and it snaps into a straight line
-const LINE_TOOLS = new Set(['pen', 'thin', 'marker', 'glow', 'stamp', 'eraser']);
+const LINE_TOOLS = new Set(['pen', 'fin', 'marker', 'glow', 'stamp', 'eraser', 'tentacle', 'jelly']);
+const PATH_TOOLS = new Set(['glow', 'tentacle', 'jelly']);         // drawn as whole paths every move
+const PRESSURE_TOOLS = new Set(['pen', 'fin', 'marker', 'air', 'stamp', 'eraser', 'tentacle', 'jelly']);
+const SMOOTH = [{ label: 'Off', k: 1 }, { label: 'Low', k: .5 }, { label: 'Medium', k: .3 }, { label: 'High', k: .16 }];
+const PKEY = 'doodlereef.brush';
 const rnd = (a, b) => a + Math.random() * (b - a);
 
 // ---------- textures (used by Stamp and Lasso). Each draws centered at 0,0 at size s ----------
@@ -37,6 +41,53 @@ export const TEXTURES = [
 ];
 const TEX = Object.fromEntries(TEXTURES.map(t => [t.id, t]));
 
+// ---------- guide outlines (dashed, on a 1200 x 800 page) ----------
+const ell = (g, x, y, rx, ry, a0 = 0, a1 = Math.PI * 2) => { g.beginPath(); g.ellipse(x, y, rx, ry, 0, a0, a1); g.stroke(); };
+const path = (g, f) => { g.beginPath(); f(g); g.stroke(); };
+export const GUIDES = {
+  fish: { label: 'Fish', note: 'face this way  →', draw(g) {
+    ell(g, 640, 400, 340, 180);
+    path(g, g => { g.moveTo(300, 400); g.lineTo(150, 270); g.lineTo(180, 400); g.lineTo(150, 530); g.closePath(); });
+  } },
+  jelly: { label: 'Jellyfish', note: 'bell on top, tentacles hanging down', draw(g) {
+    path(g, g => { g.moveTo(370, 330); g.bezierCurveTo(370, 90, 830, 90, 830, 330); g.quadraticCurveTo(600, 300, 370, 330); });
+    for (let i = 0; i < 7; i++) { const x = 410 + i * 63; path(g, g => { g.moveTo(x, 330); g.bezierCurveTo(x - 40, 470, x + 40, 580, x - 10, 740); }); }
+  } },
+  crab: { label: 'Crab', note: 'front view: claws up, legs out', draw(g) {
+    ell(g, 600, 470, 230, 135);
+    for (const k of [-1, 1]) {
+      path(g, g => { g.moveTo(600 + k * 190, 400); g.quadraticCurveTo(600 + k * 300, 330, 600 + k * 330, 230); });
+      ell(g, 600 + k * 360, 190, 80, 55);
+      for (let j = 0; j < 3; j++) path(g, g => { g.moveTo(600 + k * 200, 500 + j * 35); g.lineTo(600 + k * (330 + j * 30), 560 + j * 55); g.lineTo(600 + k * (360 + j * 35), 680 + j * 30); });
+      path(g, g => { g.moveTo(600 + k * 60, 345); g.lineTo(600 + k * 75, 260); });
+      ell(g, 600 + k * 75, 245, 22, 22);
+    }
+  } },
+  octopus: { label: 'Octopus', note: 'round head, eight wiggly arms', draw(g) {
+    ell(g, 600, 260, 190, 180);
+    for (let i = 0; i < 8; i++) {
+      const x = 440 + i * 46, s = i < 4 ? -1 : 1, spread = (i - 3.5) * 55;
+      path(g, g => { g.moveTo(x, 410); g.bezierCurveTo(x + spread * .4, 560, x + spread * 1.1, 600, x + spread * 1.3 + s * 40, 700); g.quadraticCurveTo(x + spread * 1.3 + s * 90, 760, x + spread * 1.3 + s * 60, 690); });
+    }
+  } },
+  seahorse: { label: 'Seahorse', note: 'stand it up tall, snout to the right', draw(g) {
+    ell(g, 600, 150, 85, 70);
+    path(g, g => { g.moveTo(670, 140); g.lineTo(820, 120); g.lineTo(820, 175); g.lineTo(675, 180); });
+    path(g, g => { g.moveTo(540, 200); g.bezierCurveTo(470, 300, 500, 450, 560, 520); g.bezierCurveTo(600, 590, 560, 690, 500, 700); g.bezierCurveTo(430, 710, 440, 620, 500, 630); });
+    path(g, g => { g.moveTo(650, 210); g.bezierCurveTo(720, 330, 700, 470, 610, 540); });
+    path(g, g => { g.moveTo(520, 300); g.lineTo(430, 330); g.lineTo(510, 380); });
+  } },
+  turtle: { label: 'Sea Turtle', note: 'face this way  →', draw(g) {
+    ell(g, 560, 410, 290, 175);
+    ell(g, 920, 390, 85, 65);
+    path(g, g => { g.moveTo(700, 500); g.quadraticCurveTo(830, 640, 760, 700); g.quadraticCurveTo(680, 640, 640, 545); });
+    path(g, g => { g.moveTo(700, 290); g.quadraticCurveTo(830, 170, 780, 110); g.quadraticCurveTo(690, 170, 640, 260); });
+    path(g, g => { g.moveTo(340, 510); g.quadraticCurveTo(250, 610, 300, 640); g.quadraticCurveTo(370, 600, 400, 545); });
+    path(g, g => { g.moveTo(280, 410); g.lineTo(200, 420); g.lineTo(275, 440); });
+  } },
+  none: { label: 'None', note: '', draw() {} },
+};
+
 export function createDrawer({ onDone, onCancel }) {
   const $ = s => document.querySelector(s);
   const paint = $('#paint'), live = $('#live'), guide = $('#guide'), stack = $('#stack'), paper = $('#paper');
@@ -45,7 +96,11 @@ export function createDrawer({ onDone, onCancel }) {
   const lctx = live.getContext('2d');
   const gctx = guide.getContext('2d');
 
-  const st = { tool: 'pen', color: '#ff8a3c', size: 18, tex: 'scales', mirror: false, kind: 'fish', undo: [], redo: [], editing: null, bg: 0 };
+  const saved = JSON.parse(localStorage.getItem(PKEY) || '{}');
+  const st = { tool: 'pen', color: '#ff8a3c', size: 18, tex: 'scales', mirror: false, kind: 'fish', undo: [], redo: [], editing: null, bg: 0,
+    guide: 'fish', smooth: saved.smooth ?? 2, pressure: Object.assign({}, saved.pressure) };
+  const saveBrush = () => localStorage.setItem(PKEY, JSON.stringify({ smooth: st.smooth, pressure: st.pressure }));
+  const usePressure = () => st.pressure[st.tool] !== false; // on by default for every tool that supports it
   const BGS = ['bg-water', 'bg-dark', 'bg-light'];
 
   function fit() {
@@ -54,6 +109,44 @@ export function createDrawer({ onDone, onCancel }) {
     let w = pw, h = pw * H / W;
     if (h > ph) { h = ph; w = ph * W / H; }
     stack.style.width = w + 'px'; stack.style.height = h + 'px';
+    view.bw = w; view.bh = h; applyView();
+  }
+
+  // ---------- view: two-finger zoom / pan / rotate (CSS transform on the stack) ----------
+  const view = { s: 1, r: 0, tx: 0, ty: 0, bw: 1, bh: 1 };
+  function applyView() {
+    stack.style.transform = `translate(${view.tx}px, ${view.ty}px) rotate(${view.r}rad) scale(${view.s})`;
+    $('#viewReset').disabled = view.s === 1 && !view.r && !view.tx && !view.ty;
+  }
+  function resetView() { Object.assign(view, { s: 1, r: 0, tx: 0, ty: 0 }); applyView(); }
+  $('#viewReset').onclick = resetView;
+  const stackCenter = () => { const r = stack.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
+  // screen point -> drawing pixel, undoing the view transform
+  function toCanvas(cx, cy) {
+    const c = stackCenter(), dx = (cx - c.x) / view.s, dy = (cy - c.y) / view.s;
+    const co = Math.cos(-view.r), si = Math.sin(-view.r);
+    const lx = dx * co - dy * si, ly = dx * si + dy * co;
+    const bw = stack.offsetWidth || view.bw, bh = stack.offsetHeight || view.bh;
+    return { x: (lx + bw / 2) * W / bw, y: (ly + bh / 2) * H / bh };
+  }
+  let gest = null; const touches = new Map();
+  function gestStart() {
+    const [a, b] = [...touches.values()], c = stackCenter();
+    const C = { x: c.x - view.tx, y: c.y - view.ty }; // untransformed centre
+    const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    // the drawing point under the fingers' midpoint, in stack-local units
+    const dx = (m.x - C.x - view.tx) / view.s, dy = (m.y - C.y - view.ty) / view.s, co = Math.cos(-view.r), si = Math.sin(-view.r);
+    gest = { C, d0: Math.hypot(b.x - a.x, b.y - a.y) || 1, a0: Math.atan2(b.y - a.y, b.x - a.x), s0: view.s, r0: view.r, lx: dx * co - dy * si, ly: dx * si + dy * co };
+  }
+  function gestMove() {
+    const [a, b] = [...touches.values()], g = gest;
+    let s = Math.min(8, Math.max(.6, g.s0 * Math.hypot(b.x - a.x, b.y - a.y) / g.d0));
+    let r = g.r0 + Math.atan2(b.y - a.y, b.x - a.x) - g.a0;
+    const near = Math.round(r / (Math.PI / 2)) * Math.PI / 2; if (Math.abs(r - near) < .07) r = near; // snaps level
+    const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, co = Math.cos(r), si = Math.sin(r);
+    view.s = s; view.r = r;
+    view.tx = m.x - g.C.x - (g.lx * co - g.ly * si) * s; view.ty = m.y - g.C.y - (g.lx * si + g.ly * co) * s;
+    applyView();
   }
   addEventListener('resize', () => { if (!$('#drawScreen').classList.contains('hidden')) fit(); });
 
@@ -67,11 +160,11 @@ export function createDrawer({ onDone, onCancel }) {
     gctx.fillStyle = light ? 'rgba(0,0,0,.28)' : 'rgba(255,255,255,.32)';
     gctx.font = '600 30px -apple-system, system-ui, sans-serif';
     if (st.kind === 'fish') {
-      gctx.beginPath(); gctx.ellipse(640, 400, 340, 180, 0, 0, Math.PI * 2); gctx.stroke();
-      gctx.beginPath(); gctx.moveTo(300, 400); gctx.lineTo(150, 270); gctx.lineTo(180, 400); gctx.lineTo(150, 530); gctx.closePath(); gctx.stroke();
+      const G = GUIDES[st.guide] || GUIDES.fish;
+      gctx.lineJoin = gctx.lineCap = 'round';
+      G.draw(gctx);
       gctx.setLineDash([]);
-      gctx.textAlign = 'right'; gctx.fillText('face this way  →', W - 40, 60);
-      gctx.textAlign = 'left'; gctx.fillText('tail', 150, 600);
+      gctx.textAlign = 'right'; gctx.fillText(G.note, W - 40, 60);
     } else {
       gctx.beginPath(); gctx.moveTo(40, H - 50); gctx.lineTo(W - 40, H - 50); gctx.stroke();
       gctx.setLineDash([]);
@@ -96,14 +189,36 @@ export function createDrawer({ onDone, onCancel }) {
     const b = e.target.closest('button'); if (!b) return;
     st.tool = b.dataset.tool;
     for (const x of $('#tools').children) x.classList.toggle('on', x === b);
-    syncTex();
+    syncTex(); syncBrushOpts();
   };
+  function syncBrushOpts() {
+    const pb = $('#pressBtn'), ok = PRESSURE_TOOLS.has(st.tool);
+    pb.disabled = !ok; pb.classList.toggle('on', ok && usePressure());
+    pb.textContent = 'Pressure ' + (ok && usePressure() ? 'on' : 'off');
+    $('#smoothBtn').textContent = 'Smooth: ' + SMOOTH[st.smooth].label;
+  }
+  $('#pressBtn').onclick = () => { st.pressure[st.tool] = !usePressure(); saveBrush(); syncBrushOpts(); };
+  $('#smoothBtn').onclick = () => { st.smooth = (st.smooth + 1) % SMOOTH.length; saveBrush(); syncBrushOpts(); };
+  // guide outline picker
+  const gm = $('#guideMenu');
+  for (const [id, G] of Object.entries(GUIDES)) {
+    const b = document.createElement('button'); b.className = 'chip'; b.dataset.g = id; b.textContent = G.label;
+    b.onclick = () => { setGuide(id); gm.classList.add('hidden'); }; gm.appendChild(b);
+  }
+  $('#guideBtn').onclick = e => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); gm.style.left = Math.max(8, Math.min(innerWidth - 268, r.left)) + 'px'; gm.style.top = r.bottom + 'px'; gm.classList.toggle('hidden'); };
+  addEventListener('pointerdown', e => { if (!gm.contains(e.target) && e.target !== $('#guideBtn')) gm.classList.add('hidden'); });
+  function setGuide(id) {
+    st.guide = id; $('#guideBtn').textContent = 'Guide: ' + GUIDES[id].label;
+    for (const b of gm.children) b.classList.toggle('on', b.dataset.g === id);
+    drawGuide();
+  }
   $('#mirrorBtn').onclick = () => { st.mirror = !st.mirror; $('#mirrorBtn').classList.toggle('on', st.mirror); };
   $('#bgBtn').onclick = () => { paper.classList.remove(BGS[st.bg]); st.bg = (st.bg + 1) % BGS.length; paper.classList.add(BGS[st.bg]); drawGuide(); };
   $('#kindSeg').onclick = e => { const b = e.target.closest('button'); if (b && !b.disabled) setKind(b.dataset.kind); };
   function setKind(k) {
     st.kind = k;
     for (const x of $('#kindSeg').children) x.classList.toggle('on', x.dataset.kind === k);
+    $('#guideBtn').disabled = k !== 'fish';
     drawGuide();
   }
   const sizeIn = $('#sizeIn'), dot = $('#sizeDot');
@@ -173,7 +288,7 @@ export function createDrawer({ onDone, onCancel }) {
   function addPt(S, raw) {
     const p = S.map(raw);
     S.ps = S.ps == null ? p.p : S.ps + (p.p - S.ps) * .35; // smooth pressure
-    p.p = S.ps;
+    p.p = usePressure() ? S.ps : .55;
     S.pts.push(p);
     const n = S.pts.length, c = p, b = S.pts[n - 2] || c, a = S.pts[n - 3] || b;
     const t = st.tool, s = st.size;
@@ -182,14 +297,14 @@ export function createDrawer({ onDone, onCancel }) {
       g.save(); g.lineCap = 'round'; g.lineJoin = 'round';
       if (t === 'eraser') { g.globalCompositeOperation = 'destination-out'; g.strokeStyle = g.fillStyle = '#000'; }
       else g.strokeStyle = g.fillStyle = st.color;
-      g.lineWidth = t === 'pen' ? s * (.3 + c.p * 1.2) : t === 'marker' ? s * 1.6 : s * 1.4;
+      g.lineWidth = t === 'pen' ? s * (.3 + c.p * 1.2) : t === 'marker' ? s * 1.6 * (.45 + c.p) : s * 1.4 * (.45 + c.p);
       if (n === 1) { g.beginPath(); g.arc(c.x, c.y, g.lineWidth / 2, 0, 7); g.fill(); }
       else {
         g.beginPath(); g.moveTo((a.x + b.x) / 2, (a.y + b.y) / 2);
         g.quadraticCurveTo(b.x, b.y, (b.x + c.x) / 2, (b.y + c.y) / 2); g.stroke();
       }
       g.restore();
-    } else if (t === 'thin') bristles(S, b, c);
+    } else if (t === 'fin') bristles(S, b, c);
     else if (t === 'stamp' || t === 'sparkle' || t === 'air') {
       if (n === 1) { stamp(c, 0); return; }
       const d = Math.hypot(c.x - b.x, c.y - b.y); if (!d) return;
@@ -205,7 +320,7 @@ export function createDrawer({ onDone, onCancel }) {
     // glow is drawn as whole paths (see glowPreview / glowCommit) so it never beads up
   }
 
-  // Thin: a bundle of fine bristle streaks; pressure (or slow finger) = wide, light pressure tapers to a point
+  // Fin: a bundle of fine streaks like fin rays; pressure (or slow finger) = wide, light pressure tapers to a point
   function bristles(S, b, c) {
     if (!S.br) {
       const K = 14;
@@ -214,7 +329,7 @@ export function createDrawer({ onDone, onCancel }) {
     const dx = c.x - b.x, dy = c.y - b.y, d = Math.hypot(dx, dy);
     if (d > .01) { S.dx += (dx / d - S.dx) * .3; S.dy += (dy / d - S.dy) * .3; const m = Math.hypot(S.dx, S.dy) || 1; S.dx /= m; S.dy /= m; }
     const px = -S.dy, py = S.dx;
-    const amt = cur && cur.pen ? Math.min(1.2, c.p * 1.3) : Math.max(.25, Math.min(1, 1.15 - d / 45));
+    const amt = !usePressure() ? 1 : cur && cur.pen ? Math.min(1.2, c.p * 1.3) : Math.max(.25, Math.min(1, 1.15 - d / 45));
     const spread = st.size * amt;
     ctx.save(); ctx.lineCap = 'round';
     for (const br of S.br) {
@@ -234,11 +349,11 @@ export function createDrawer({ onDone, onCancel }) {
     ctx.save();
     if (t === 'air') {
       const r = s * 1.6, g = ctx.createRadialGradient(c.x, c.y, 0, c.x, c.y, r);
-      g.addColorStop(0, rgba(st.color, .16 * (c.p + .4))); g.addColorStop(1, rgba(st.color, 0));
+      g.addColorStop(0, rgba(st.color, .16 * (usePressure() ? c.p + .4 : 1))); g.addColorStop(1, rgba(st.color, 0));
       ctx.fillStyle = g; ctx.beginPath(); ctx.arc(c.x, c.y, r, 0, 7); ctx.fill();
     } else if (t === 'stamp') {
       const tx = TEX[st.tex];
-      const sz = s * (cur && cur.pen ? .55 + c.p * .9 : 1);
+      const sz = s * (cur && cur.pen && usePressure() ? .55 + c.p * .9 : 1);
       ctx.translate(c.x, c.y);
       ctx.rotate(tx.rot === 'dir' ? ang : tx.rot === 'rand' ? rnd(0, 6.3) : 0);
       ctx.fillStyle = ctx.strokeStyle = st.color;
@@ -276,6 +391,68 @@ export function createDrawer({ onDone, onCancel }) {
     g.restore();
   }
   function glowPreview() { lctx.clearRect(0, 0, W, H); glowPaint(lctx, false); }
+
+  // ---------- tentacle brushes: re-rendered as a whole path, so they taper from base to tip ----------
+  // even spacing along the stroke, with a smoothed direction and per-point pressure
+  function resample(pts, step) {
+    const out = []; if (!pts.length) return out;
+    let acc = 0, prev = pts[0]; out.push({ x: prev.x, y: prev.y, p: prev.p, d: 0 });
+    for (let i = 1; i < pts.length; i++) {
+      const q = pts[i], seg = Math.hypot(q.x - prev.x, q.y - prev.y); let t = step - acc;
+      while (t <= seg) { const k = t / seg; out.push({ x: prev.x + (q.x - prev.x) * k, y: prev.y + (q.y - prev.y) * k, p: prev.p + (q.p - prev.p) * k }); t += step; }
+      acc = (acc + seg) % step; if (seg >= step) acc = seg - (t - step); prev = q;
+    }
+    for (let i = 0; i < out.length; i++) {
+      const a = out[Math.max(0, i - 2)], b = out[Math.min(out.length - 1, i + 2)];
+      const dx = b.x - a.x, dy = b.y - a.y, m = Math.hypot(dx, dy) || 1; out[i].nx = -dy / m; out[i].ny = dx / m; out[i].tx = dx / m; out[i].ty = dy / m;
+    }
+    return out;
+  }
+  function tentaclePaint(g, S) {
+    const pts = resample(S.pts, 2); if (!pts.length) return;
+    const n = pts.length, base = st.size * .75;
+    const R = i => { const k = i / Math.max(1, n - 1); return Math.max(.8, base * (usePressure() ? .45 + pts[i].p : 1) * (1 - .9 * Math.pow(k, 1.15))); };
+    g.save();
+    // body: dark rim, then the color, then a soft highlight down one side
+    for (const [col, kr, off] of [[shade(st.color, -.38), 1, 0], [st.color, .8, -.12], [shade(st.color, .38), .26, -.42]]) {
+      g.fillStyle = col;
+      for (let i = 0; i < n; i++) { const r = R(i), q = pts[i]; g.beginPath(); g.arc(q.x + q.nx * r * off, q.y + q.ny * r * off, r * kr, 0, 7); g.fill(); }
+    }
+    // suckers along the underside, getting smaller toward the tip
+    const suck = shade(st.color, .55), ring = shade(st.color, -.25);
+    for (let i = 0, next = 0; i < n; i++) {
+      const r = R(i); if (i < next || r < 3) continue;
+      const q = pts[i], x = q.x + q.nx * r * .55, y = q.y + q.ny * r * .55, sr = r * .34;
+      g.fillStyle = ring; g.beginPath(); g.arc(x, y, sr, 0, 7); g.fill();
+      g.fillStyle = suck; g.beginPath(); g.arc(x - q.nx * sr * .15, y - q.ny * sr * .15, sr * .68, 0, 7); g.fill();
+      next = i + Math.max(4, Math.round(r * 1.05));
+    }
+    g.restore();
+  }
+  function jellyPaint(g, S) {
+    const pts = resample(S.pts, 3); if (pts.length < 2) return;
+    const n = pts.length, amp = st.size * .55, strands = S.jelly ||= Array.from({ length: 5 }, (_, i) => ({ o: (i - 2) / 2, ph: rnd(0, 6.3), f: rnd(.035, .06), a: rnd(.6, 1.2), w: rnd(.8, 1.4) }));
+    g.save(); g.lineCap = 'round'; g.lineJoin = 'round';
+    for (const pass of [0, 1]) for (const sd of strands) {
+      g.beginPath();
+      for (let i = 0; i < n; i++) {
+        const q = pts[i], k = i / (n - 1), pr = usePressure() ? .5 + q.p : 1;
+        const off = sd.o * st.size * .45 * (1 - k * .5) + Math.sin(i * 3 * sd.f + sd.ph) * amp * sd.a * (.25 + k) * pr * .6;
+        const x = q.x + q.nx * off, y = q.y + q.ny * off;
+        i ? g.lineTo(x, y) : g.moveTo(x, y);
+      }
+      g.lineWidth = pass ? Math.max(1, st.size * .05 * sd.w) : Math.max(2, st.size * .16 * sd.w);
+      g.strokeStyle = pass ? rgba('#ffffff', .55) : rgba(st.color, .72);
+      g.stroke();
+    }
+    // frilly ruffle along the first stretch (the oral arms near the bell)
+    const fr = Math.min(n, Math.round(n * .45));
+    g.fillStyle = rgba(st.color, .35);
+    for (let i = 0; i < fr; i += 2) { const q = pts[i], k = 1 - i / fr, r = st.size * .32 * k + 1; g.beginPath(); g.arc(q.x + q.nx * Math.sin(i * .5) * st.size * .3, q.y + q.ny * Math.sin(i * .5) * st.size * .3, r, 0, 7); g.fill(); }
+    g.restore();
+  }
+  function pathPreview() { lctx.clearRect(0, 0, W, H); if (st.tool === 'glow') return glowPaint(lctx, false); for (const S of strokes) (st.tool === 'tentacle' ? tentaclePaint : jellyPaint)(lctx, S); }
+  function pathCommit() { lctx.clearRect(0, 0, W, H); if (st.tool === 'glow') return glowPaint(ctx, true); for (const S of strokes) (st.tool === 'tentacle' ? tentaclePaint : jellyPaint)(ctx, S); }
 
   // ---------- lasso ----------
   function lassoPath(pts) { const p = new Path2D(); pts.forEach((q, i) => i ? p.lineTo(q.x, q.y) : p.moveTo(q.x, q.y)); p.closePath(); return p; }
@@ -320,65 +497,113 @@ export function createDrawer({ onDone, onCancel }) {
     const n = Math.max(2, Math.ceil(len / 3));
     for (let i = 0; i <= n; i++) {
       const k = i / n;
-      const p = st.tool === 'thin' ? a.p * (1 - .88 * Math.pow(k, 1.4)) : a.p; // thin tapers to a point
+      const p = st.tool === 'fin' ? a.p * (1 - .88 * Math.pow(k, 1.4)) : a.p; // fin tapers to a point
       for (const S of strokes) { S.ps = p; addPt(S, { x: a.x + dx * k, y: a.y + dy * k, p }); }
     }
-    if (st.tool === 'glow') glowPreview();
+    if (PATH_TOOLS.has(st.tool)) pathPreview();
   }
 
   // ---------- pointer ----------
+  // Pencil draws; two fingers zoom / pan / rotate the page. Once a Pencil has been used, one finger pans.
+  let penSeen = false;
   function pos(e) {
-    const r = paint.getBoundingClientRect();
-    return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height,
-      p: e.pointerType === 'pen' ? Math.max(.08, e.pressure || .5) : .55 };
+    const q = toCanvas(e.clientX, e.clientY);
+    q.p = e.pointerType === 'pen' ? Math.max(.08, e.pressure || .5) : .55;
+    return q;
+  }
+  // stroke smoothing: the brush trails the finger like it's on a short string
+  function smoothed(p) {
+    const k = SMOOTH[st.smooth].k;
+    if (!cur.sm || k >= 1) { cur.sm = { ...p }; return { ...p }; }
+    cur.sm.x += (p.x - cur.sm.x) * k; cur.sm.y += (p.y - cur.sm.y) * k; cur.sm.p = p.p;
+    return { ...cur.sm };
+  }
+  function abortStroke() {
+    if (!cur) return;
+    clearTimeout(cur.timer);
+    if (st.undo.length) { ctx.putImageData(st.undo.pop(), 0, 0); syncUndo(); }
+    lctx.clearRect(0, 0, W, H); live.style.filter = '';
+    cur = null; strokes = null;
+  }
+  function feed(p) {
+    if (st.tool === 'lasso') { for (const S of strokes) S.pts.push(S.map(p)); return; }
+    for (const S of strokes) addPt(S, p);
   }
   paint.addEventListener('pointerdown', e => {
     e.preventDefault();
+    if (e.pointerType === 'pen') penSeen = true;
+    if (e.pointerType === 'touch') {
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      try { paint.setPointerCapture(e.pointerId); } catch {}
+      if (touches.size === 2) { if (cur && !cur.pen) abortStroke(); gestStart(); return; }
+      if (touches.size > 2 || penSeen) { if (touches.size === 1) gest = { pan: true, x: e.clientX, y: e.clientY, tx: view.tx, ty: view.ty }; return; }
+    }
     if (cur) return;
     try { paint.setPointerCapture(e.pointerId); } catch {}
     const p = pos(e);
     snap();
     if (st.tool === 'fill') { flood(p.x | 0, p.y | 0); if (st.mirror) flood(p.x | 0, (H - p.y) | 0); return; }
-    cur = { id: e.pointerId, pen: e.pointerType === 'pen', last: p, anchor: p, firstP: p.p, line: null, timer: 0 };
+    cur = { id: e.pointerId, pen: e.pointerType === 'pen', last: p, raw: p, anchor: p, firstP: p.p, line: null, timer: 0, sm: null };
     strokes = st.mirror ? [newStroke(ID), newStroke(MIR)] : [newStroke(ID)];
-    if (st.tool === 'glow') { const blur = st.size * 1.4 * paint.getBoundingClientRect().width / W; live.style.filter = `drop-shadow(0 0 ${blur}px ${st.color}) drop-shadow(0 0 ${blur / 2}px ${st.color})`; }
+    if (st.tool === 'glow') { const blur = st.size * 1.4 * view.s * paint.getBoundingClientRect().width / W / Math.max(1, Math.abs(Math.cos(view.r)) + Math.abs(Math.sin(view.r))); live.style.filter = `drop-shadow(0 0 ${blur}px ${st.color}) drop-shadow(0 0 ${blur / 2}px ${st.color})`; }
     else live.style.filter = '';
-    if (st.tool === 'lasso') { for (const S of strokes) S.pts.push(S.map(p)); return; }
-    for (const S of strokes) addPt(S, p);
-    if (st.tool === 'glow') glowPreview();
+    feed(smoothed(p));
+    if (st.tool === 'lasso') return;
+    if (PATH_TOOLS.has(st.tool)) pathPreview();
     cur.timer = setTimeout(toLine, HOLD_MS);
   });
   paint.addEventListener('pointermove', e => {
+    if (e.pointerType === 'touch' && touches.has(e.pointerId)) {
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (gest && gest.pan && touches.size === 1) { view.tx = gest.tx + e.clientX - gest.x; view.ty = gest.ty + e.clientY - gest.y; applyView(); return; }
+      if (touches.size === 2 && gest && !gest.pan) { gestMove(); return; }
+    }
     if (!cur || e.pointerId !== cur.id) return;
     const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
     for (const ev of (evs.length ? evs : [e])) {
       const p = pos(ev);
-      if (Math.hypot(p.x - cur.last.x, p.y - cur.last.y) < 1.5) continue;
-      cur.last = p;
-      if (st.tool === 'lasso') { for (const S of strokes) S.pts.push(S.map(p)); continue; }
+      if (Math.hypot(p.x - cur.raw.x, p.y - cur.raw.y) < 1.5) continue;
+      cur.raw = p;
+      const q = smoothed(p);
+      cur.last = q;
       if (cur.line) continue;
-      for (const S of strokes) addPt(S, p);
+      feed(q);
     }
     if (st.tool === 'lasso') { lassoPreview(); return; }
-    if (cur.line) { drawLine(cur.last); return; }
-    if (st.tool === 'glow') glowPreview();
+    if (cur.line) { drawLine(cur.raw); return; }
+    if (PATH_TOOLS.has(st.tool)) pathPreview();
     // restart the hold timer whenever the pointer really moves
-    if (Math.hypot(cur.last.x - cur.anchor.x, cur.last.y - cur.anchor.y) > 6) {
-      cur.anchor = cur.last; clearTimeout(cur.timer); cur.timer = setTimeout(toLine, HOLD_MS);
+    if (Math.hypot(cur.raw.x - cur.anchor.x, cur.raw.y - cur.anchor.y) > 6) {
+      cur.anchor = cur.raw; clearTimeout(cur.timer); cur.timer = setTimeout(toLine, HOLD_MS);
     }
   });
   const end = e => {
+    if (e.pointerType === 'touch' && touches.has(e.pointerId)) {
+      touches.delete(e.pointerId);
+      if (gest) { if (!touches.size) gest = null; else if (touches.size === 1 && !gest.pan) gest = null; return; }
+    }
     if (!cur || e.pointerId !== cur.id) return;
     clearTimeout(cur.timer);
+    // let the smoothed brush catch up to where the finger lifted
+    if (!cur.line && cur.sm && SMOOTH[st.smooth].k < 1) {
+      const a = cur.sm, b = cur.raw, n = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 3);
+      for (let i = 1; i <= n; i++) feed({ x: a.x + (b.x - a.x) * i / n, y: a.y + (b.y - a.y) * i / n, p: b.p });
+    }
     const t = st.tool;
     if (t === 'lasso') lassoCommit();
     else if (t === 'marker') { ctx.save(); ctx.globalAlpha = .5; ctx.drawImage(live, 0, 0); ctx.restore(); lctx.clearRect(0, 0, W, H); }
-    else if (t === 'glow') { lctx.clearRect(0, 0, W, H); glowPaint(ctx, true); }
+    else if (PATH_TOOLS.has(t)) pathCommit();
     live.style.filter = '';
     cur = null; strokes = null;
   };
   paint.addEventListener('pointerup', end);
   paint.addEventListener('pointercancel', end);
+  // trackpad / mouse wheel zoom for the Mac
+  paint.addEventListener('wheel', e => {
+    e.preventDefault();
+    const c = stackCenter(), k = Math.exp(-e.deltaY * .002), s = Math.min(8, Math.max(.6, view.s * k)), f = s / view.s;
+    view.tx += (e.clientX - c.x) * (1 - f); view.ty += (e.clientY - c.y) * (1 - f); view.s = s; applyView();
+  }, { passive: false });
 
   // ---------- flood fill (tolerant, then grows 1px under anti-aliased edges) ----------
   function flood(x0, y0) {
@@ -438,10 +663,11 @@ export function createDrawer({ onDone, onCancel }) {
     onDone({ img: url, kind: st.kind, editing: st.editing });
   };
   $('#dCancel').onclick = () => onCancel();
-  syncTex();
+  syncTex(); syncBrushOpts();
 
   return {
-    open(kind = 'fish', existing = null) {
+    open(kind = 'fish', existing = null, guideId = null) {
+      resetView(); setGuide(guideId || (existing && existing.species) || 'fish');
       st.editing = existing; st.undo.length = 0; st.redo.length = 0; syncUndo();
       ctx.clearRect(0, 0, W, H); lctx.clearRect(0, 0, W, H);
       setKind(existing ? existing.kind : kind);

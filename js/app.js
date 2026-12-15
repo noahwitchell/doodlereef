@@ -1,4 +1,5 @@
-import { store, settings, saveSettings, uid, MOVES, moveLabel, randomName } from './store.js';
+import { store, backups, settings, saveSettings, uid, MOVES, moveLabel, randomName } from './store.js';
+import { createMusic } from './music.js';
 import { starterItems } from './starter.js';
 import { createDrawer } from './draw.js';
 import { Tank } from './tank.js';
@@ -20,6 +21,7 @@ const tank = new TankClass($('#tank'), {
   onTouch() { $('#hint').style.opacity = 0; },
   onSelect(d) { for (const id of ['#dSmaller', '#dBigger', '#dFlip', '#dStore']) $(id).disabled = !d; },
   onDecorMoved(item) { store.put(item); },
+  onHoopMoved(x, z) { settings.hoopPos = { x, z }; saveSettings(); },
   onRally(n) { if (n === 3 || n === 6 || n % 10 === 0) toast(`${n} bops in a row!`); },
   onPop(n) { toast(`${n} bubbles popped!`); },
   onPearl(name) { toast(`${name} won the pearl!`); },
@@ -110,7 +112,7 @@ const drawer = createDrawer({
   },
 });
 let drawSpecies = null;
-function startDraw(species) { drawSpecies = species || null; setDecorate(false); show('draw'); drawer.open('fish'); }
+function startDraw(species) { drawSpecies = species || null; setDecorate(false); show('draw'); drawer.open('fish', null, drawSpecies); }
 $('#drawBtn').onclick = () => startDraw(null);
 function show(which) {
   $('#tankScreen').classList.toggle('hidden', which !== 'tank');
@@ -212,6 +214,83 @@ function renderColl() {
   }
 }
 
+// ---------- music ----------
+const music = createMusic();
+const mm = $('#musicMenu');
+for (const t of [...music.tracks, { id: 'off', name: 'Off', blurb: 'Just the bubbles' }]) {
+  const b = document.createElement('button'); b.className = 'chip'; b.dataset.id = t.id;
+  b.innerHTML = '<span></span><small></small>'; b.querySelector('span').textContent = t.name; b.querySelector('small').textContent = t.blurb;
+  b.onclick = () => { settings.music = t.id; saveSettings(); music.play(t.id); syncMusic(); };
+  $('#musicList').appendChild(b);
+}
+function syncMusic() {
+  const cur = music.current;
+  for (const b of $('#musicList').children) b.classList.toggle('on', b.dataset.id === cur);
+  for (const id of ['#musicBtn', '#musicBtn2']) { $(id).classList.toggle('on', cur !== 'off'); }
+}
+$('#volIn').value = Math.round((settings.vol ?? .55) * 100);
+$('#volIn').oninput = () => { settings.vol = $('#volIn').value / 100; music.setVolume(settings.vol); saveSettings(); };
+music.setVolume(settings.vol ?? .55);
+for (const id of ['#musicBtn', '#musicBtn2']) $(id).onclick = e => { e.stopPropagation(); mm.classList.toggle('hidden'); };
+addEventListener('pointerdown', e => { if (!mm.contains(e.target) && !e.target.closest('.music-chip')) mm.classList.add('hidden'); });
+// browsers only allow sound after a tap: start the saved track on the first one
+addEventListener('pointerdown', function first() {
+  removeEventListener('pointerdown', first);
+  if (settings.music && settings.music !== 'off' && music.current === 'off') { music.play(settings.music); syncMusic(); }
+}, { capture: true });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) music.resume(); });
+
+// ---------- backups ----------
+const DAY = 864e5;
+const packAll = () => ({ app: 'doodlereef', version: 1, saved: Date.now(), items, settings: { ...settings } });
+async function autoBackup(force = false) {
+  const list = (await backups.all()).sort((a, b) => b.saved - a.saved);
+  if (!force && list[0] && Date.now() - list[0].saved < DAY) return;
+  if (!items.length) return;
+  await backups.put({ id: 'b' + Date.now(), saved: Date.now(), count: items.length, data: packAll() });
+  for (const old of list.slice(6)) await backups.del(old.id);
+}
+const fmt = t => new Date(t).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+async function renderBackups() {
+  const list = (await backups.all()).sort((a, b) => b.saved - a.saved), el = $('#backupList'); el.innerHTML = '';
+  $('#backupFileNote').textContent = settings.lastFile ? `Last backup file: ${fmt(settings.lastFile)}` : 'No backup file saved yet.';
+  if (!list.length) { el.innerHTML = '<div class="up-next">The first one is made automatically today.</div>'; return; }
+  for (const b of list) {
+    const d = document.createElement('div'); d.className = 'up-item';
+    d.innerHTML = '<div class="tx"><div class="nm"></div><div class="bl"></div></div><button class="chip">Restore</button>';
+    d.querySelector('.nm').textContent = fmt(b.saved);
+    const n = b.data.items.filter(i => i.kind === 'fish').length;
+    d.querySelector('.bl').textContent = `${n} creature${n === 1 ? '' : 's'}, ${b.data.items.length - n} decoration${b.data.items.length - n === 1 ? '' : 's'}`;
+    d.querySelector('button').onclick = () => restore(b.data, fmt(b.saved));
+    el.appendChild(d);
+  }
+}
+async function restore(data, label) {
+  if (!data || data.app !== 'doodlereef' || !Array.isArray(data.items)) return toast("That file isn't a Doodle Reef backup");
+  const have = new Set(items.map(i => i.id)), add = data.items.filter(i => !have.has(i.id));
+  if (!add.length) return toast('Everything in that backup is already in your collection');
+  if (!confirm(`Bring back ${add.length} item${add.length > 1 ? 's' : ''} from the ${label} backup? Nothing you have now is removed.`)) return;
+  for (const it of add) { await store.put(it); items.push(it); await loadImg(it); }
+  refreshTank(); if (collOpen) renderColl(); renderBackups();
+  toast(`Restored ${add.length} item${add.length > 1 ? 's' : ''}`);
+}
+$('#backupBtn').onclick = () => { renderBackups(); $('#backupSheet').classList.remove('hidden'); };
+$('#backupClose').onclick = () => $('#backupSheet').classList.add('hidden');
+$('#backupSave').onclick = async () => {
+  const stamp = new Date().toISOString().slice(0, 10);
+  const file = new File([JSON.stringify(packAll())], `DoodleReef_Backup_${stamp}.json`, { type: 'application/json' });
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file], title: 'Doodle Reef backup' });
+    else { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+    settings.lastFile = Date.now(); saveSettings(); renderBackups();
+  } catch (e) { if (e.name !== 'AbortError') toast("Couldn't save the file"); }
+};
+$('#backupLoad').onclick = () => $('#backupFile').click();
+$('#backupFile').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try { await restore(JSON.parse(await f.text()), 'file'); } catch { toast("That file isn't a Doodle Reef backup"); }
+};
+
 // ---------- boot ----------
 document.addEventListener('gesturestart', e => e.preventDefault());
 (async () => {
@@ -225,6 +304,11 @@ document.addEventListener('gesturestart', e => e.preventDefault());
   for (const l of LADDER) if (l.type === 'toy' && settings.toys[l.id] && unlocked(l.id, nCreatures())) setToy(l.id, true);
   refreshTank();
   setTimeout(() => { $('#hint').style.opacity = 0; }, 9000);
+  if (settings.hoopPos) tank.setHoopPos(settings.hoopPos.x, settings.hoopPos.z);
+  syncMusic();
+  // ask the browser to keep our data, then a backup now (if due) and every hour after
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  autoBackup(); setInterval(autoBackup, 36e5);
 })();
 
 if ('serviceWorker' in navigator && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') navigator.serviceWorker.register('sw.js');

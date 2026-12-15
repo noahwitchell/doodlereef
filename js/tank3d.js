@@ -284,7 +284,7 @@ export class Tank3D extends Tank {
       const sp = spOf(f), stiff = sp === SPECIES.turtle ? .35 : sp === SPECIES.seahorse ? .3 : 1;
       const amp = (.05 + .07 * clamp(speed, 0, 1.4) + (f.petting ? .05 : 0)) * (m.amp != null ? m.amp : 1) * stiff;
       let px = 1, py = 1, by = 0, rz = -(m.rot || 0) * f.face;
-      if (sp === SPECIES.jelly) { this.waveJelly(o, f.ph); const pu = Math.sin(f.ph); px = 1 - pu * .07; py = 1 + pu * .06; by = Math.max(0, pu) * 6; }
+      if (sp === SPECIES.jelly || sp === SPECIES.octopus) { this.waveJelly(o, f.ph); const pu = Math.sin(f.ph); px = 1 - pu * .07; py = 1 + pu * .06; by = Math.max(0, pu) * 6; }
       else if (sp === SPECIES.crab) { this.restMesh(o); rz += Math.sin(f.ph * 3) * .05 * Math.min(1, Math.hypot(f.vx, f.vz) / 15); }
       else this.bendFish(o, f.ph, amp, o.shape.aspect);
       if ((!a || !a.def.lock) && sp.pitch) rz += clamp(f.vy / (Math.hypot(f.vx, f.vz) + f.speed * .5), -.6, .6) * .5 * sp.pitch - f.lean * f.face;

@@ -24,7 +24,8 @@
         <button id="viewBtn" class="chip view-chip">3D</button>
         <button id="feedBtn" class="chip">Feed</button>
         <button id="toysBtn" class="chip">Toys</button>
-        <button id="decorBtn" class="chip">Decorate</button>
+        <button id="musicBtn" class="chip music-chip" aria-label="Music"><span class="lg">Music</span><span class="sm">♪</span></button>
+        <button id="decorBtn" class="chip"><span class="lg">Decorate</span><span class="sm">Decor</span></button>
         <button id="collBtn" class="chip">Collection</button>
         <button id="drawBtn" class="chip primary">+ Draw</button>
       </div>
@@ -48,7 +49,13 @@
         <button data-kind="fish" class="on">Fish</button>
         <button data-kind="decor">Decoration</button>
       </div>
+      <div class="guide-wrap">
+        <button id="guideBtn" class="chip guide-chip">Guide: Fish</button>
+        <div id="guideMenu" class="guide-menu hidden"></div>
+      </div>
       <div class="spacer"></div>
+      <button id="viewReset" class="chip" disabled>Fit page</button>
+      <button id="musicBtn2" class="chip music-chip">Music</button>
       <button id="undoBtn" class="chip">Undo</button>
       <button id="redoBtn" class="chip">Redo</button>
       <button id="mirrorBtn" class="chip toggle">Mirror ↕</button>
@@ -59,7 +66,9 @@
     <div class="draw-body">
       <nav id="tools" class="tools">
         <button data-tool="pen" class="on">Pen</button>
-        <button data-tool="thin">Thin</button>
+        <button data-tool="fin">Fin</button>
+        <button data-tool="tentacle">Tentacle</button>
+        <button data-tool="jelly">Jelly arms</button>
         <button data-tool="marker">Marker</button>
         <button data-tool="air">Airbrush</button>
         <button data-tool="glow">Glow</button>
@@ -80,6 +89,8 @@
     <div id="texRow" class="tex-row"></div>
     <footer class="draw-bottom">
       <div id="swatches" class="swatches"></div>
+      <button id="pressBtn" class="chip opt-chip">Pressure on</button>
+      <button id="smoothBtn" class="chip opt-chip">Smooth: Medium</button>
       <label class="size"><span>Size</span><input id="sizeIn" type="range" min="2" max="90" value="18"><i id="sizeDot"></i></label>
     </footer>
   </div>
@@ -129,6 +140,7 @@
         <button data-kind="fish" class="on">Fish</button>
         <button data-kind="decor">Decorations</button>
       </div>
+      <button id="backupBtn" class="chip">Backup</button>
       <button id="collClose" class="chip">Close</button>
     </header>
     <div id="collList" class="coll-list"></div>
@@ -158,6 +170,31 @@
         <button id="unlockLater" class="chip">Later</button>
         <button id="unlockGo" class="chip primary">Try it</button>
       </div>
+    </div>
+  </div>
+
+  <!-- ============ MUSIC ============ -->
+  <div id="musicMenu" class="pop hidden">
+    <div class="lbl">Chill music</div>
+    <div id="musicList" class="pop-list"></div>
+    <label class="vol"><span>Volume</span><input id="volIn" type="range" min="0" max="100" value="55"></label>
+  </div>
+
+  <!-- ============ BACKUP ============ -->
+  <div id="backupSheet" class="sheet-wrap hidden">
+    <div class="sheet">
+      <div class="up-head">
+        <div><div class="up-title">Backups</div><div class="up-next">The app saves a backup inside itself once a day. Save a file too, so you have a copy if Safari's data is ever cleared.</div></div>
+        <button id="backupClose" class="chip">Close</button>
+      </div>
+      <div class="sheet-row btns left">
+        <button id="backupSave" class="chip primary">Save backup file</button>
+        <button id="backupLoad" class="chip">Restore from file</button>
+        <input id="backupFile" type="file" accept=".json,.doodlereef,application/json" hidden>
+      </div>
+      <div id="backupFileNote" class="up-next" style="margin: 2px 0 16px"></div>
+      <div class="lbl">Daily backups on this device</div>
+      <div id="backupList" class="up-list"></div>
     </div>
   </div>
 

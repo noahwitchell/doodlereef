@@ -35,3 +35,18 @@ smooth, soft, painterly look on purpose.
   upright bob, turtle stiff bend. Only `games: true` species play hoop/ball/pearl.
 - Toys live in tank.js (`updToys`, `setToy`, ball/playB/chest), so both views get them; tank3d.js renders
   ball, iridescent wand bubbles, chest with hinged lid + pearl. Wand: drag in the water instead of panning.
+
+## Drawing studio v0.5
+- View: two-finger pinch/twist/pan = CSS transform on `#stack` (`view` in draw.js); `toCanvas()` inverts it, so
+  strokes land under the tip. Once a Pencil is seen, one finger pans. A second finger mid-stroke cancels that stroke.
+  "Fit page" resets. Trackpad wheel zooms on the Mac.
+- Smoothing: brush trails the pointer (`SMOOTH` k per level) and catches up on lift. Pressure on/off per tool
+  (`PRESSURE_TOOLS`), saved with smoothing in localStorage `doodlereef.brush`.
+- Brushes: Fin (was "Thin": Noah meant FIN, the streaky fin-ray brush), Tentacle (tapered shaded tube + suckers),
+  Jelly arms (wavy translucent strands + ruffle). Path brushes re-render the whole stroke each move (`PATH_TOOLS`).
+- Guides: `GUIDES` in draw.js (fish, jelly, crab, octopus, seahorse, turtle, none); "Draw one" opens the matching guide.
+- Octopus species (unlock 9) uses the jelly wave motion.
+- `js/music.js`: generated Web Audio music (Lagoon, Night Reef, Bubble Lo-fi), starts on first tap after load.
+- Backups: IndexedDB v2 store `backups`, one snapshot a day, last 7 kept; Collection > Backup saves a JSON file
+  (share sheet on iPad) and restores from file/snapshot by adding missing items only. `navigator.storage.persist()`.
+- Hoop: drag it along the surface (tap still sends a fish); spot saved in `settings.hoopPos`.

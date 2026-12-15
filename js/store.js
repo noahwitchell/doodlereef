@@ -3,17 +3,21 @@ const DB = 'doodlereef', ST = 'items';
 let dbp;
 function db() {
   return dbp ||= new Promise((res, rej) => {
-    const r = indexedDB.open(DB, 1);
-    r.onupgradeneeded = () => r.result.createObjectStore(ST, { keyPath: 'id' });
+    const r = indexedDB.open(DB, 2);
+    r.onupgradeneeded = () => {
+      const d = r.result;
+      if (!d.objectStoreNames.contains(ST)) d.createObjectStore(ST, { keyPath: 'id' });
+      if (!d.objectStoreNames.contains('backups')) d.createObjectStore('backups', { keyPath: 'id' });
+    };
     r.onsuccess = () => res(r.result);
     r.onerror = () => rej(r.error);
   });
 }
-async function run(mode, fn) {
+async function run(mode, fn, name = ST) {
   const d = await db();
   return new Promise((res, rej) => {
-    const t = d.transaction(ST, mode);
-    const req = fn(t.objectStore(ST));
+    const t = d.transaction(name, mode);
+    const req = fn(t.objectStore(name));
     t.oncomplete = () => res(req ? req.result : undefined);
     t.onerror = () => rej(t.error);
   });
@@ -22,6 +26,12 @@ export const store = {
   all: () => run('readonly', s => s.getAll()),
   put: item => run('readwrite', s => { s.put(item); }),
   del: id => run('readwrite', s => { s.delete(id); }),
+};
+// Daily snapshots of everything, kept inside the app (last 7).
+export const backups = {
+  all: () => run('readonly', s => s.getAll(), 'backups'),
+  put: b => run('readwrite', s => { s.put(b); }, 'backups'),
+  del: id => run('readwrite', s => { s.delete(id); }, 'backups'),
 };
 
 const SKEY = 'doodlereef.settings';
