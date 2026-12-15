@@ -77,9 +77,9 @@ function material(kind, u) {
     Object.assign(s.uniforms, u);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 rest; varying vec3 vRest; uniform vec4 uBox;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = vec3((rest.xy - uBox.xy) / uBox.zw, rest.z);');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vRest; uniform sampler2D uArt, uArtGlow; uniform float uGlow, uNight;')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vRest; uniform sampler2D uArt, uArtGlow; uniform float uGlow, uNight, uDay;')
       .replace('#include <color_fragment>', '#include <color_fragment>\nvec4 art = texture2D(uArt, vRest.xy); float face = smoothstep(.1, .3, vRest.z); diffuseColor.rgb = mix(diffuseColor.rgb, art.rgb, art.a * face);')
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\nvec4 ag = texture2D(uArtGlow, vRest.xy); totalEmissiveRadiance += ag.rgb * ag.a * face * (.2 + uNight * 1.4);${kind === 'glow' ? '\ntotalEmissiveRadiance += diffuseColor.rgb * uGlow;' : ''}`);
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\nvec4 ag = texture2D(uArtGlow, vRest.xy); totalEmissiveRadiance += ag.rgb * ag.a * face * (uDay + uNight * 1.4);${kind === 'glow' ? '\ntotalEmissiveRadiance += diffuseColor.rgb * uGlow;' : ''}`);
   };
   m.customProgramCacheKey = () => 'orn-' + (kind === 'glow');
   return m;
@@ -106,7 +106,7 @@ class Kit {
     return this;
   }
   finish(pose) {
-    const u = this.u = { uArt: { value: blankTex() }, uArtGlow: { value: blankTex() }, uGlow: { value: 0 }, uNight: { value: 0 }, uBox: { value: new THREE.Vector4(0, 0, 1, 1) } }, mats = {};
+    const u = this.u = { uArt: { value: blankTex() }, uArtGlow: { value: blankTex() }, uGlow: { value: 0 }, uNight: { value: 0 }, uDay: { value: .2 }, uBox: { value: new THREE.Vector4(0, 0, 1, 1) } }, mats = {};
     const join = (l, k) => { let n = 0; for (const x of l) n += x[k].length; const o = new Float32Array(n); n = 0; for (const x of l) { o.set(x[k], n); n += x[k].length; } return o; };
     for (const q of Object.values(this.parts)) for (const [kind, l] of Object.entries(q.b)) {
       const g = new THREE.BufferGeometry();

@@ -1,7 +1,7 @@
 // Tank upgrades: drawing more creatures unlocks toys and new kinds of sea life.
 export const LADDER = [
   { at: 0, id: 'hoop', type: 'toy', name: 'Hoop', blurb: 'Fish leap through a hoop at the surface. Tap it to send one now.' },
-  { at: 0, id: 'night', type: 'toy', name: 'Night Mode', blurb: 'Dims the tank to moonlight. Anything drawn with the Glow brush lights up.' },
+  { at: 0, id: 'night', type: 'toy', name: 'Night Mode', blurb: 'Dims the tank to moonlight. Glow strokes light up, and Night glow strokes appear.' },
   { at: 2, id: 'laser', type: 'toy', name: 'Laser Dot', blurb: 'Drag in the water and everyone chases the dot.' },
   { at: 3, id: 'ball', type: 'toy', name: 'Bouncy Ball', blurb: 'Your fish bop a beach ball around the surface. Tap it to toss it, or drag and throw it.' },
   { at: 4, id: 'jelly', type: 'species', name: 'Jellyfish', blurb: 'Drifts and pulses. Draw the bell on top and tentacles hanging down.' },

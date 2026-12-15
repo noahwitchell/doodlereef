@@ -77,4 +77,6 @@ smooth, soft, painterly look on purpose.
 - `js/challenges.js`: cards; progress in `settings.cards {n, done, cur}`; ornament N unlocks at `cards` finished.
 - Glow strokes are kept on their own layer in draw.js (`glo`), exported as `item.glow`, lit in Night Mode (emissive map +
   additive halo). Drawings made before v0.8 have no glow layer, so they don't light up until glow is redrawn.
+- Night glow brush (tool `night`): own visible layer `nite` above the paint, never in `item.img`; saved as `item.night`,
+  trimmed to the drawing's shape, zero light by day (`img.dark`). The eraser rubs out both layers.
 - Drag toys (wand, laser, current) are exclusive (`DRAG_TOYS`). `tank.flow` pushes things, `tank.lean` bends plants.

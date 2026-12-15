@@ -13,8 +13,11 @@ const images = new Map();
 
 const pic = src => new Promise(res => { if (!src) return res(null); const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = src; });
 async function loadImg(it) {
-  const [im, glow, art] = await Promise.all([pic(it.img), pic(it.glow), pic(it.art)]);
-  if (im) { im.glow = glow; im.art = art; images.set(it.id, im); }
+  const [im, day, dark, art] = await Promise.all([pic(it.img), pic(it.glow), pic(it.night), pic(it.art)]);
+  let glow = day || dark;
+  if (day && dark) { glow = document.createElement('canvas'); glow.width = im.width; glow.height = im.height; const g = glow.getContext('2d'); for (const x of [day, dark]) g.drawImage(x, 0, 0, im.width, im.height); }
+  if (im) { im.glow = glow; im.dark = !!dark; im.glowKey = (it.glow || '').length + '/' + (it.night || '').length + (it.night || '').slice(-20); // dark = has strokes that must not show by day
+    im.art = art; images.set(it.id, im); }
   return im;
 }
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 2200); }
@@ -184,13 +187,13 @@ const drawer = createDrawer({
 });
 let drawSpecies = null;
 function startDraw(species, card = null) { drawSpecies = species || null; drawCard = card; setDecorate(false); show('draw'); drawer.open((card && card.kind) || 'fish', null, drawSpecies, { prompt: card ? card.text : '' }); }
-async function savePaint({ editing: it, img, glow }) {
-  it.art = img; it.glow = glow;
+async function savePaint({ editing: it, img, glow, night }) {
+  it.art = img; it.glow = glow; it.night = night;
   const [art, gl] = await Promise.all([pic(img), pic(glow)]);
   it.img = (await models()).pictureOf(it.orn, art, gl);
   await store.put(it); await loadImg(it); show('tank'); refreshTank();
   toast(`${it.name} has a new look`);
-  const got = img ? cardDone() : []; if (got.length) setTimeout(() => celebrate(got), 900);
+  const got = img || night ? cardDone() : []; if (got.length) setTimeout(() => celebrate(got), 900);
 }
 $('#drawBtn').onclick = () => startDraw(null);
 function show(which) {
@@ -244,7 +247,7 @@ $('#saveGo').onclick = async () => {
   const r = pending; if (!r) return;
   const ed = r.editing;
   const it = ed ? ed : { id: uid(), kind: r.kind, created: Date.now(), inTank: true };
-  Object.assign(it, { img: r.img, glow: r.glow, name: $('#nameIn').value.trim() || randomName(), size: sheet.size });
+  Object.assign(it, { img: r.img, glow: r.glow, night: r.night, name: $('#nameIn').value.trim() || randomName(), size: sheet.size });
   const before = nCreatures();
   if (it.kind === 'fish') { it.move = sheet.move; it.species = sheet.species; } else { it.sway = sheet.sway; it.place ||= { x: Math.random() * .7 - .35, z: .25 + Math.random() * .5, s: 1, flip: false }; }
   await store.put(it);

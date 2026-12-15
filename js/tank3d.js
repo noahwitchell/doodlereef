@@ -238,12 +238,12 @@ export class Tank3D extends Tank {
 
   // ---------- creatures ----------
   shapeFor(item, img, kind) {
-    const key = item.id + ':' + img.src.length + ':' + img.src.slice(-24) + ':' + (img.glow ? img.glow.src.length : 0);
+    const key = item.id + ':' + img.src.length + ':' + img.src.slice(-24) + ':' + (img.glowKey || '');
     let c = this.geoCache.get(item.id);
     if (c && c.key === key) return c;
     if (c) { c.geo.dispose(); c.tex.dispose(); if (c.glow) { c.glow.map.dispose(); c.glow.halo.dispose(); } }
     const { geo, aspect } = buildGeometry(img, { thick: THICK * Math.min(1, img.height / img.width), anchor: kind === 'fish' ? 'center' : 'bottom' });
-    c = { key, geo, aspect, tex: bledTexture(img), glow: img.glow ? glowTextures(img, img.glow) : null };
+    c = { key, geo, aspect, tex: bledTexture(img), glow: img.glow ? glowTextures(img, img.glow) : null, day: img.dark ? 0 : .12 };
     this.geoCache.set(item.id, c);
     return c;
   }
@@ -258,7 +258,7 @@ export class Tank3D extends Tank {
     const group = new THREE.Group(); group.rotation.order = 'YZX'; group.add(mesh); this.scene.add(group);
     let halo = null;
     if (shape.glow) {
-      const q = shape.glow; mat.emissive.set(0xffffff); mat.emissiveMap = q.map; mat.emissiveIntensity = .12;
+      const q = shape.glow; mat.emissive.set(0xffffff); mat.emissiveMap = q.map; mat.emissiveIntensity = shape.day;
       halo = new THREE.Mesh(new THREE.PlaneGeometry(q.hw, q.hh), new THREE.MeshBasicMaterial({ map: q.halo, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
       if (kind !== 'fish') halo.position.y = shape.aspect / 2; halo.position.z = .002; halo.renderOrder = 3; group.add(halo);
     }
@@ -267,9 +267,9 @@ export class Tank3D extends Tank {
     return o;
   }
   ornFor(d) {
-    let o = this.objs.get(d); const im = d.img, key = (im.art ? im.art.src.length + im.art.src.slice(-20) : '') + (im.glow ? im.glow.src.length : '');
+    let o = this.objs.get(d); const im = d.img, key = (im.art ? im.art.src.length + im.art.src.slice(-20) : '') + (im.glowKey || '');
     if (!o) { o = buildOrnament(d.item.orn); this.scene.add(o.group); this.objs.set(d, o); o.key = ''; }
-    if (o.key !== key) { o.key = key; o.setArt(im.art, im.glow); }
+    if (o.key !== key) { o.key = key; o.setArt(im.art, im.glow); o.u.uDay.value = im.dark ? 0 : .2; }
     return o;
   }
   // swim bend: mostly side-to-side (through the body's thickness, like a real fish) plus a little up-down
@@ -346,7 +346,7 @@ export class Tank3D extends Tank {
       d.sc = { x: sx, y: sy - d.h * s / 2, w: d.w * s, h: d.h * s };
     }
     for (const [ent, o] of this.objs) if (!live.has(ent)) { this.scene.remove(o.group); if (o.dispose) o.dispose(); else { o.mesh.geometry.dispose(); o.mesh.material.dispose(); if (o.halo) { o.halo.geometry.dispose(); o.halo.material.dispose(); } } this.objs.delete(ent); }
-      else if (o.halo) { o.mesh.material.emissiveIntensity = .12 + this.night * 1.25; o.halo.material.opacity = this.night * .8; o.halo.visible = this.night > .02; }
+      else if (o.halo) { o.mesh.material.emissiveIntensity = o.shape.day + this.night * 1.25; o.halo.material.opacity = this.night * .8; o.halo.visible = this.night > .02; }
   }
 
   syncParticles() {

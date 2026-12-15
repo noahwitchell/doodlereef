@@ -4,8 +4,8 @@ const W = 1200, H = 800;
 const COLORS = ['#ffffff', '#1b1b24', '#ff5a5f', '#ff8a3c', '#ffc93c', '#fff27a', '#8ee05a', '#2ec4a6',
   '#5fd6e4', '#3a8dff', '#5b5bff', '#a26bff', '#ff6bd6', '#ffb3c7', '#c58a5a', '#7a8794'];
 const HOLD_MS = 550;          // hold still this long mid-stroke and it snaps into a straight line
-const LINE_TOOLS = new Set(['pen', 'fin', 'marker', 'glow', 'stamp', 'eraser', 'tentacle', 'jelly']);
-const PATH_TOOLS = new Set(['glow', 'tentacle', 'jelly']);         // drawn as whole paths every move
+const LINE_TOOLS = new Set(['pen', 'fin', 'marker', 'glow', 'night', 'stamp', 'eraser', 'tentacle', 'jelly']);
+const PATH_TOOLS = new Set(['glow', 'night', 'tentacle', 'jelly']);         // drawn as whole paths every move
 const PRESSURE_TOOLS = new Set(['pen', 'fin', 'marker', 'air', 'stamp', 'eraser', 'tentacle', 'jelly']);
 const SMOOTH = [{ label: 'Off', k: 1 }, { label: 'Low', k: .5 }, { label: 'Medium', k: .3 }, { label: 'High', k: .16 }];
 const PKEY = 'doodlereef.brush';
@@ -97,8 +97,14 @@ export function createDrawer({ onDone, onCancel }) {
   const glo = document.createElement('canvas'); glo.width = W; glo.height = H; // just the Glow strokes: they light up in Night Mode
   const xctx = glo.getContext('2d', { willReadFrequently: true });
   let gloShot = null; // shared between undo steps until the next Glow stroke (null = no glow yet)
-  const shot = () => ({ p: ctx.getImageData(0, 0, W, H), g: gloShot });
-  function unshot(s) { ctx.putImageData(s.p, 0, 0); if (s.g !== gloShot) { gloShot = s.g; if (s.g) xctx.putImageData(s.g, 0, 0); else xctx.clearRect(0, 0, W, H); } }
+  // Night glow strokes live on their own layer above the paint: they never touch the daytime drawing
+  const nite = document.createElement('canvas'); nite.width = W; nite.height = H; nite.style.pointerEvents = 'none'; paint.after(nite);
+  const nctx = nite.getContext('2d', { willReadFrequently: true });
+  let nitShot = null, nitRub = false; // nitRub = the eraser is touching this layer right now
+  const nitChanged = () => { nitShot = nctx.getImageData(0, 0, W, H); nitRub = false; };
+  function putNight(n) { if (n === nitShot && !nitRub) return; nitShot = n; nitRub = false; if (n) nctx.putImageData(n, 0, 0); else nctx.clearRect(0, 0, W, H); }
+  const shot = () => ({ p: ctx.getImageData(0, 0, W, H), g: gloShot, n: nitShot });
+  function unshot(s) { ctx.putImageData(s.p, 0, 0); putNight(s.n); if (s.g !== gloShot) { gloShot = s.g; if (s.g) xctx.putImageData(s.g, 0, 0); else xctx.clearRect(0, 0, W, H); } }
   const gloChanged = () => { gloShot = xctx.getImageData(0, 0, W, H); };
   const gctx = guide.getContext('2d');
 
@@ -109,6 +115,10 @@ export function createDrawer({ onDone, onCancel }) {
   const usePressure = () => st.pressure[st.tool] !== false; // on by default for every tool that supports it
   const tip = Object.assign(document.createElement('div'), { id: 'lassoTip', className: 'lasso-tip', textContent: 'Change texture, color or size · tap the page to place' });
   paper.appendChild(tip);
+  function syncTip() {
+    const night = st.tool === 'night'; tip.classList.toggle('show', !!held || night);
+    if (held) tip.textContent = 'Change texture, color or size · tap the page to place'; else if (night) tip.textContent = 'Invisible by day · lights up in Night Mode';
+  }
   let held = null; // a finished lasso that isn't placed yet: { paths, key, tile }, still follows texture / color / size
   const BGS = ['bg-water', 'bg-dark', 'bg-light'];
 
@@ -193,7 +203,7 @@ export function createDrawer({ onDone, onCancel }) {
   function syncUndo() { $('#undoBtn').disabled = !st.undo.length && !held; $('#redoBtn').disabled = !st.redo.length; }
   $('#undoBtn').onclick = () => { heldCommit(); if (!st.undo.length) return; st.redo.push(shot()); unshot(st.undo.pop()); syncUndo(); };
   $('#redoBtn').onclick = () => { if (!st.redo.length) return; st.undo.push(shot()); unshot(st.redo.pop()); syncUndo(); };
-  $('#clearBtn').onclick = () => { heldCommit(); snap(); ctx.clearRect(0, 0, W, H); xctx.clearRect(0, 0, W, H); gloShot = null; };
+  $('#clearBtn').onclick = () => { heldCommit(); snap(); ctx.clearRect(0, 0, W, H); xctx.clearRect(0, 0, W, H); gloShot = null; putNight(null); };
 
   // ---------- toolbar ----------
   $('#tools').onclick = e => {
@@ -207,6 +217,7 @@ export function createDrawer({ onDone, onCancel }) {
     const pb = $('#pressBtn'), ok = PRESSURE_TOOLS.has(st.tool);
     pb.disabled = !ok; pb.classList.toggle('on', ok && usePressure());
     pb.textContent = 'Pressure ' + (ok && usePressure() ? 'on' : 'off');
+    syncTip();
     $('#smoothBtn').textContent = 'Smooth: ' + SMOOTH[st.smooth].label;
   }
   $('#pressBtn').onclick = () => { st.pressure[st.tool] = !usePressure(); saveBrush(); syncBrushOpts(); };
@@ -305,7 +316,8 @@ export function createDrawer({ onDone, onCancel }) {
     const n = S.pts.length, c = p, b = S.pts[n - 2] || c, a = S.pts[n - 3] || b;
     const t = st.tool, s = st.size;
     if (t === 'pen' || t === 'eraser' || t === 'marker') {
-      const g = t === 'marker' ? lctx : ctx;
+      if (t === 'eraser' && nitShot) nitRub = true;
+      for (const g of t === 'marker' ? [lctx] : t === 'eraser' && nitShot ? [ctx, nctx] : [ctx]) {
       g.save(); g.lineCap = 'round'; g.lineJoin = 'round';
       if (t === 'eraser') { g.globalCompositeOperation = 'destination-out'; g.strokeStyle = g.fillStyle = '#000'; }
       else g.strokeStyle = g.fillStyle = st.color;
@@ -316,6 +328,7 @@ export function createDrawer({ onDone, onCancel }) {
         g.quadraticCurveTo(b.x, b.y, (b.x + c.x) / 2, (b.y + c.y) / 2); g.stroke();
       }
       g.restore();
+      }
     } else if (t === 'fin') bristles(S, b, c);
     else if (t === 'stamp' || t === 'sparkle' || t === 'air') {
       if (n === 1) { stamp(c, 0); return; }
@@ -463,10 +476,10 @@ export function createDrawer({ onDone, onCancel }) {
     for (let i = 0; i < fr; i += 2) { const q = pts[i], k = 1 - i / fr, r = st.size * .32 * k + 1; g.beginPath(); g.arc(q.x + q.nx * Math.sin(i * .5) * st.size * .3, q.y + q.ny * Math.sin(i * .5) * st.size * .3, r, 0, 7); g.fill(); }
     g.restore();
   }
-  function pathPreview() { lctx.clearRect(0, 0, W, H); if (st.tool === 'glow') return glowPaint(lctx, false); for (const S of strokes) (st.tool === 'tentacle' ? tentaclePaint : jellyPaint)(lctx, S); }
+  function pathPreview() { lctx.clearRect(0, 0, W, H); if (st.tool === 'glow' || st.tool === 'night') return glowPaint(lctx, false); for (const S of strokes) (st.tool === 'tentacle' ? tentaclePaint : jellyPaint)(lctx, S); }
   let pathDue = false;
   function pathSoon() { if (pathDue) return; pathDue = true; requestAnimationFrame(() => { pathDue = false; if (cur && strokes && PATH_TOOLS.has(st.tool)) pathPreview(); }); }
-  function pathCommit() { lctx.clearRect(0, 0, W, H); if (st.tool === 'glow') { glowPaint(ctx, true); glowPaint(xctx, true); gloChanged(); return; } for (const S of strokes) (st.tool === 'tentacle' ? tentaclePaint : jellyPaint)(ctx, S); }
+  function pathCommit() { lctx.clearRect(0, 0, W, H); if (st.tool === 'night') { glowPaint(nctx, true); nitChanged(); return; } if (st.tool === 'glow') { glowPaint(ctx, true); glowPaint(xctx, true); gloChanged(); return; } for (const S of strokes) (st.tool === 'tentacle' ? tentaclePaint : jellyPaint)(ctx, S); }
 
   // ---------- lasso ----------
   function lassoPath(pts) { const p = new Path2D(); pts.forEach((q, i) => i ? p.lineTo(q.x, q.y) : p.moveTo(q.x, q.y)); p.closePath(); return p; }
@@ -494,7 +507,7 @@ export function createDrawer({ onDone, onCancel }) {
     g.restore();
   }
   function heldPreview() {
-    tip.classList.toggle('show', !!held);
+    syncTip();
     if (!held) return;
     lctx.clearRect(0, 0, W, H); heldFill(lctx);
     lctx.save(); lctx.lineWidth = 3;
@@ -527,7 +540,7 @@ export function createDrawer({ onDone, onCancel }) {
     let ang = Math.atan2(dy, dx); const step = Math.PI / 4, near = Math.round(ang / step) * step;
     if (Math.abs(ang - near) < .07) ang = near; // snap to flat / upright / 45°
     dx = Math.cos(ang) * len; dy = Math.sin(ang) * len;
-    ctx.putImageData(st.undo[st.undo.length - 1].p, 0, 0);
+    ctx.putImageData(st.undo[st.undo.length - 1].p, 0, 0); putNight(st.undo[st.undo.length - 1].n);
     lctx.clearRect(0, 0, W, H);
     strokes = strokes.map(S => newStroke(S.map));
     const n = Math.max(2, Math.ceil(len / 3));
@@ -584,7 +597,7 @@ export function createDrawer({ onDone, onCancel }) {
     if (st.tool === 'fill') { flood(p.x | 0, p.y | 0); if (st.mirror) flood(p.x | 0, (H - p.y) | 0); return; }
     cur = { id: e.pointerId, pen: e.pointerType === 'pen', last: p, raw: p, anchor: p, firstP: p.p, line: null, timer: 0, sm: null, prior };
     strokes = st.mirror ? [newStroke(ID), newStroke(MIR)] : [newStroke(ID)];
-    if (st.tool === 'glow') { const blur = st.size * 1.4 * view.s * paint.getBoundingClientRect().width / W / Math.max(1, Math.abs(Math.cos(view.r)) + Math.abs(Math.sin(view.r))); live.style.filter = `drop-shadow(0 0 ${blur}px ${st.color}) drop-shadow(0 0 ${blur / 2}px ${st.color})`; }
+    if (st.tool === 'glow' || st.tool === 'night') { const blur = st.size * 1.4 * view.s * paint.getBoundingClientRect().width / W / Math.max(1, Math.abs(Math.cos(view.r)) + Math.abs(Math.sin(view.r))); live.style.filter = `drop-shadow(0 0 ${blur}px ${st.color}) drop-shadow(0 0 ${blur / 2}px ${st.color})`; }
     else live.style.filter = '';
     feed(smoothed(p));
     if (st.tool === 'lasso') return;
@@ -633,6 +646,7 @@ export function createDrawer({ onDone, onCancel }) {
     if (t === 'lasso') lassoHold();
     else if (t === 'marker') { ctx.save(); ctx.globalAlpha = .5; ctx.drawImage(live, 0, 0); ctx.restore(); lctx.clearRect(0, 0, W, H); }
     else if (PATH_TOOLS.has(t)) pathCommit();
+    else if (nitRub) nitChanged();
     live.style.filter = '';
     cur = null; strokes = null;
   };
@@ -695,13 +709,15 @@ export function createDrawer({ onDone, onCancel }) {
     if (n < 30) return null;
     g.putImageData(im, 0, 0); return c;
   }
+  // Night glow strokes, if any are left (c = the finished cut-out; strokes are trimmed to the drawing's shape)
+  const hasNight = () => { if (!nitShot) return false; const q = nitShot.data; let n = 0; for (let i = 3; i < q.length; i += 4) if (q[i] > 60 && ++n > 30) return true; return false; };
   function exportArt() {
     const d = ctx.getImageData(0, 0, W, H).data, glow = glowLeft(d);
     if (st.orn) { // paint on an ornament: always the ornament's own rectangle, trimmed to its shape
       const r = st.orn.r, k = Math.min(1.2, 760 / Math.max(r.w, r.h));
       const trim = src => { const c = cut(src, r.x, r.y, r.w, r.h, k), g = c.getContext('2d'); g.globalCompositeOperation = 'destination-in'; g.drawImage(st.orn.im, 0, 0, c.width, c.height); return c.toDataURL('image/png'); };
       let any = false; for (let i = 3; i < d.length; i += 4) if (d[i] > 10) { any = true; break; }
-      return { img: any ? trim(paint) : null, glow: glow ? trim(glow) : null };
+      return { img: any ? trim(paint) : null, glow: glow ? trim(glow) : null, night: hasNight() ? trim(nite) : null };
     }
     let x0 = W, y0 = H, x1 = -1, y1 = -1;
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -710,7 +726,9 @@ export function createDrawer({ onDone, onCancel }) {
     if (x1 < 0) return null;
     const pad = 6; x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(W - 1, x1 + pad); y1 = Math.min(H - 1, y1 + pad);
     const cw = x1 - x0 + 1, ch = y1 - y0 + 1, k = Math.min(1, 640 / Math.max(cw, ch)), png = c => cut(c, x0, y0, cw, ch, k).toDataURL('image/png');
-    return { img: png(paint), glow: glow ? png(glow) : null };
+    let night = null;
+    if (hasNight()) { const c = cut(nite, x0, y0, cw, ch, k), g = c.getContext('2d'); g.globalCompositeOperation = 'destination-in'; g.drawImage(cut(paint, x0, y0, cw, ch, k), 0, 0); night = c.toDataURL('image/png'); }
+    return { img: png(paint), glow: glow ? png(glow) : null, night };
   }
 
   $('#doneBtn').onclick = () => {
@@ -730,7 +748,7 @@ export function createDrawer({ onDone, onCancel }) {
       if (orn) { const k = Math.min(W * .84 / orn.im.width, (H - 110) / orn.im.height), w = orn.im.width * k, h = orn.im.height * k; st.orn = { im: orn.im, r: { x: (W - w) / 2, y: H - 30 - h, w, h } }; }
       resetView(); setGuide(guideId || (existing && existing.species) || 'fish');
       st.editing = existing; st.undo.length = 0; st.redo.length = 0; syncUndo();
-      ctx.clearRect(0, 0, W, H); lctx.clearRect(0, 0, W, H); xctx.clearRect(0, 0, W, H); gloShot = null;
+      ctx.clearRect(0, 0, W, H); lctx.clearRect(0, 0, W, H); xctx.clearRect(0, 0, W, H); gloShot = null; nctx.clearRect(0, 0, W, H); nitShot = null; nitRub = false;
       setKind(existing ? existing.kind : kind);
       for (const b of $('#kindSeg').children) b.disabled = !!existing;
       requestAnimationFrame(fit);
@@ -743,6 +761,7 @@ export function createDrawer({ onDone, onCancel }) {
       };
       load(st.orn ? existing.art : existing.img, im => ctx.drawImage(im, ...spot(im)));
       load(existing.glow, im => { xctx.drawImage(im, ...spot(im)); gloChanged(); });
+      load(existing.night, im => { nctx.drawImage(im, ...spot(im)); nitChanged(); });
     },
   };
 }

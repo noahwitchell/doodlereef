@@ -8,6 +8,7 @@ export const CARDS = [
   { id: 'p-diver', text: 'Give the diver a new suit', orn: 'diver', kind: 'paint' },
   { id: 'plant', text: 'Draw a plant nobody has discovered yet', kind: 'decor' },
   { id: 'glow', text: 'Draw a deep-sea creature that glows. Use the Glow brush, then try Night Mode' },
+  { id: 'secret', text: 'Draw a fish with a secret that only shows at night. Use the Night glow brush' },
   { id: 'p-castle', text: 'Finish the castle: draw your own flag and walls', orn: 'castle', kind: 'paint' },
   { id: 'tiny', text: 'Draw the smallest, bravest fish in the reef' },
   { id: 'fancy', text: 'Draw a fish dressed for a fancy party' },
