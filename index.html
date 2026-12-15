@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0b141c">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Doodle Reef">
+  <title>Doodle Reef</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <!-- ============ AQUARIUM ============ -->
+  <div id="tankScreen" class="screen">
+    <canvas id="tank"></canvas>
+    <header class="hud">
+      <div class="brand">Doodle Reef</div>
+      <div class="hud-btns">
+        <button id="feedBtn" class="chip">Feed</button>
+        <button id="hoopBtn" class="chip">Hoop</button>
+        <button id="decorBtn" class="chip">Decorate</button>
+        <button id="collBtn" class="chip">Collection</button>
+        <button id="drawBtn" class="chip primary">+ Draw</button>
+      </div>
+    </header>
+    <div id="hint" class="hint">Tap a fish for its special move · stroke it to pet · tap above the water to feed</div>
+    <div id="decorBar" class="decor-bar hidden">
+      <span class="decor-label">Drag decorations around the floor</span>
+      <button id="dSmaller" class="chip" disabled>Smaller</button>
+      <button id="dBigger" class="chip" disabled>Bigger</button>
+      <button id="dFlip" class="chip" disabled>Flip</button>
+      <button id="dStore" class="chip" disabled>Put away</button>
+      <button id="dDone" class="chip primary">Done</button>
+    </div>
+  </div>
+
+  <!-- ============ DRAWING ============ -->
+  <div id="drawScreen" class="screen hidden">
+    <header class="draw-top">
+      <button id="dCancel" class="chip">Cancel</button>
+      <div class="seg" id="kindSeg">
+        <button data-kind="fish" class="on">Fish</button>
+        <button data-kind="decor">Decoration</button>
+      </div>
+      <div class="spacer"></div>
+      <button id="undoBtn" class="chip">Undo</button>
+      <button id="redoBtn" class="chip">Redo</button>
+      <button id="mirrorBtn" class="chip toggle">Mirror ↕</button>
+      <button id="bgBtn" class="chip">Backdrop</button>
+      <button id="clearBtn" class="chip">Clear</button>
+      <button id="doneBtn" class="chip primary">Done</button>
+    </header>
+    <div class="draw-body">
+      <nav id="tools" class="tools">
+        <button data-tool="pen" class="on">Pen</button>
+        <button data-tool="marker">Marker</button>
+        <button data-tool="air">Airbrush</button>
+        <button data-tool="glow">Glow</button>
+        <button data-tool="scales">Scales</button>
+        <button data-tool="sparkle">Sparkle</button>
+        <button data-tool="fill">Fill</button>
+        <button data-tool="eraser">Eraser</button>
+      </nav>
+      <div id="paper" class="paper bg-water">
+        <div class="stack" id="stack">
+          <canvas id="guide"></canvas>
+          <canvas id="paint"></canvas>
+          <canvas id="live"></canvas>
+        </div>
+      </div>
+    </div>
+    <footer class="draw-bottom">
+      <div id="swatches" class="swatches"></div>
+      <label class="size"><span>Size</span><input id="sizeIn" type="range" min="2" max="90" value="18"><i id="sizeDot"></i></label>
+    </footer>
+  </div>
+
+  <!-- ============ SAVE SHEET ============ -->
+  <div id="saveSheet" class="sheet-wrap hidden">
+    <div class="sheet">
+      <div class="sheet-row"><img id="savePreview" alt=""></div>
+      <div class="sheet-row name-row">
+        <input id="nameIn" maxlength="24" placeholder="Name">
+        <button id="diceBtn" class="chip">Random</button>
+      </div>
+      <div id="moveRow" class="sheet-row">
+        <div class="lbl">Special move</div>
+        <div id="moveChips" class="chips"></div>
+      </div>
+      <div id="swayRow" class="sheet-row">
+        <div class="lbl">Motion</div>
+        <div class="chips" id="swayChips">
+          <button data-sway="1" class="chip on">Sways like a plant</button>
+          <button data-sway="0" class="chip">Stays still</button>
+        </div>
+      </div>
+      <div class="sheet-row">
+        <div class="lbl">Size</div>
+        <div class="chips" id="sizeChips">
+          <button data-size="0.7" class="chip">Small</button>
+          <button data-size="1" class="chip on">Medium</button>
+          <button data-size="1.35" class="chip">Large</button>
+        </div>
+      </div>
+      <div class="sheet-row btns">
+        <button id="saveBack" class="chip">Keep drawing</button>
+        <button id="saveGo" class="chip primary">Into the tank!</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ COLLECTION ============ -->
+  <div id="collPanel" class="panel hidden">
+    <header class="panel-top">
+      <div class="seg" id="collSeg">
+        <button data-kind="fish" class="on">Fish</button>
+        <button data-kind="decor">Decorations</button>
+      </div>
+      <button id="collClose" class="chip">Close</button>
+    </header>
+    <div id="collList" class="coll-list"></div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

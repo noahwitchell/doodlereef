@@ -1,0 +1,10 @@
+{
+  "name": "Doodle Reef",
+  "short_name": "Doodle Reef",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b141c",
+  "theme_color": "#0b141c",
+  "icons": [{ "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}
