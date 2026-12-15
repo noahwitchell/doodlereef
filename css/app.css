@@ -52,7 +52,7 @@ button { font: inherit; color: inherit; }
 .seg button.on { background: #24485a; color: #fff; }
 .draw-body { flex: 1; display: flex; min-height: 0; }
 .tools { width: 104px; flex: none; display: flex; flex-direction: column; gap: 6px; padding: 4px 10px; overflow-y: auto; }
-.tools button { height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); cursor: pointer; flex: none; }
+.tools button { height: 42px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); cursor: pointer; flex: none; }
 .tools button.on { background: #24485a; border-color: var(--accent); }
 .paper { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; padding: 6px 12px 6px 4px; }
 .stack { position: relative; border-radius: 18px; overflow: hidden; box-shadow: 0 0 0 1px var(--line), 0 12px 40px rgba(0,0,0,.5); }
@@ -62,6 +62,15 @@ button { font: inherit; color: inherit; }
 .bg-water .stack { background: radial-gradient(ellipse at 50% 20%, #2f87a6 0%, #1a5873 55%, #0f3a4f 100%); }
 .bg-light .stack { background: #f3efe6; }
 .bg-dark .stack { background: #0d1418; }
+.tex-row { flex: none; display: flex; gap: 6px; padding: 6px 14px 0; overflow-x: auto; scrollbar-width: none; transition: opacity .2s; }
+.tex-row::-webkit-scrollbar { display: none; }
+.tex-row.inactive { opacity: .3; pointer-events: none; }
+.tex { flex: none; width: 76px; height: 64px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 4px; cursor: pointer; }
+.tex canvas { width: 34px; height: 34px; border-radius: 6px; background: rgba(0,0,0,.25); }
+.tex span { font-size: 11px; color: var(--dim); }
+.tex.on { border-color: var(--accent); background: #24485a; }
+.tex.on span { color: #fff; }
 .draw-bottom { flex: none; display: flex; align-items: center; gap: 14px; padding: 8px 14px calc(10px + var(--safe-b)); }
 .swatches { display: flex; gap: 6px; flex: 1; overflow-x: auto; scrollbar-width: none; padding: 3px; }
 .swatches::-webkit-scrollbar { display: none; }

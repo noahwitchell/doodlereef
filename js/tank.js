@@ -11,7 +11,7 @@ const fogCol = (rgb, f) => `rgb(${Math.round(lerp(rgb[0], FOG[0], f))},${Math.ro
 // ---------- special moves ----------
 // mods(f, p) returns offsets applied while drawing; lock = the move drives position itself.
 const ACTIONS = {
-  spin: { dur: 1.1, slow: .4, mods: (f, p) => ({ sx: Math.cos(ease(p) * TAU) }) },
+  spin: { dur: 1.1, slow: .4, mods: (f, p) => ({ dyaw: ease(p) * TAU }) },
   flip: { dur: 1.2, slow: .3, mods: (f, p) => ({ rot: -ease(p) * TAU * f.face, dy: Math.sin(Math.PI * p) * f.L * .5 }) },
   twirl: { dur: 1.7, slow: .2, mods: (f, p) => { const a = ease(p) * TAU, R = f.L * .65; return { dx: Math.sin(a) * R * f.face, dy: (1 - Math.cos(a)) * R, rot: -a * f.face }; } },
   puff: { dur: 1.8, slow: 0, mods: (f, p) => { const k = p < .2 ? ease(p / .2) : p < .75 ? 1 : 1 - ease((p - .75) / .25); return { s: 1 + .55 * k, sy: 1 + .25 * k, amp: 1 - .85 * k }; },
@@ -23,7 +23,7 @@ const ACTIONS = {
     at: { .5: (t, f) => t.ring(f) } },
   bubbles: { dur: 1.6, slow: .2, mods: (f, p) => ({ s: 1 + .06 * Math.sin(p * 50), amp: .5 }),
     update: (t, f, a) => { if (a.p < .65 && Math.random() < .7) t.bubble(f.x + f.face * f.L * .48, f.y + f.H * .05, f.z, rand(4, 11), f.face * rand(30, 90)); } },
-  hearts: { dur: 1.8, slow: .2, mods: (f, p) => ({ sx: Math.cos(ease(p) * TAU * 2), s: 1 + .12 * Math.sin(Math.PI * p) }),
+  hearts: { dur: 1.8, slow: .2, mods: (f, p) => ({ dyaw: ease(p) * TAU * 2, s: 1 + .12 * Math.sin(Math.PI * p) }),
     update: (t, f, a) => { if (Math.random() < .18) t.heartAt(f); } },
   gulp: { dur: .35, slow: .5, mods: (f, p) => ({ s: 1 + .14 * Math.sin(Math.PI * p) }) },
   content: { dur: 1.0, slow: .1, mods: (f, p) => ({ amp: 3, rot: Math.sin(p * TAU * 3) * .15 * (1 - p) }) },
@@ -43,6 +43,7 @@ export class Tank {
     this.c = canvas; this.ctx = canvas.getContext('2d');
     this.hooks = hooks;
     this.scr = document.createElement('canvas'); this.sctx = this.scr.getContext('2d');
+    this.scr2 = document.createElement('canvas'); this.sctx2 = this.scr2.getContext('2d');
     this.TH = 900; this.TD = 760; this.cd = 1500; this.camY = 520; this.camX = 0; this.top = 260;
     this.fish = []; this.decor = []; this.food = []; this.bubbles = []; this.drops = []; this.fx = [];
     this.hoop = { on: false, x: 0, y: 0, z: 0, R: 70, cd: 4, tricks: 0 };
@@ -116,15 +117,16 @@ export class Tank {
       petting: false, lean: 0, eatCd: 0, full: 0, task: null, sc: null, fed: 0 };
     this.sizeFish(f);
     f.speed = rand(.35, .6) * f.L * (1.25 - item.size * .2);
-    f.turn = f.face = Math.random() < .5 ? -1 : 1;
+    this.setFace(f, Math.random() < .5 ? -1 : 1);
     this.retarget(f);
     if (enter) { f.y = this.TH + f.H; this.act(f, 'drop', { y0: this.TH + f.H, y1: this.TH * .6 }); }
     return f;
   }
+  setFace(f, dir) { f.face = dir; f.turn = dir; f.yaw = dir > 0 ? 0 : Math.PI; }
   sizeFish(f) {
     const len = this.L * f.item.size, a = f.img.height / f.img.width;
     const k = Math.min(1, 1.15 / a); // tall fish: limit height
-    f.L = len * k; f.H = f.L * a;
+    f.L = len * k; f.H = f.L * a; f.thick = Math.min(f.L, f.H) * .26;
   }
   addFish(item, img) { const f = this.makeFish(item, img, true); this.fish.push(f); return f; }
   retarget(f) {
@@ -146,10 +148,10 @@ export class Tank {
     const D = Math.min(280, this.TW * .22);
     if (!hoop) {
       if (Math.abs(f.x + dir * D) > this.TW / 2 - f.L * .5) dir = -dir;
-      f.face = dir; f.turn = dir;
+      this.setFace(f, dir);
       this.act(f, 'leap', { x0: f.x, x1: f.x + dir * D, y0: f.y, peakY: this.TH + f.H * 1.6, dur: 1 + (this.TH - f.y) / this.TH * .6, zs: f.z, z1: null });
     } else {
-      f.face = dir; f.turn = dir;
+      this.setFace(f, dir);
       this.act(f, 'leap', { x0: f.x, x1: 2 * this.hoop.x - f.x, y0: f.y, peakY: this.hoop.y, dur: 1.5, zs: f.z, z1: this.hoop.z, hoop: true });
     }
     f.prevY = f.y;
@@ -274,8 +276,14 @@ export class Tank {
     const mx = this.TW / 2 - f.L * .55;
     if (Math.abs(f.x) > mx) { f.x = Math.sign(f.x) * mx; f.vx = 0; }
     f.y = clamp(f.y, f.H * .5 + 12, this.TH - f.H * .5 - 8); f.z = clamp(f.z, 30, this.TD - 30);
-    if (Math.abs(f.vx) > 6) f.face = Math.sign(f.vx);
-    f.turn += clamp(f.face - f.turn, -dt * 2.4, dt * 2.4);
+    // heading in the x/z plane (squashed toward side-on so we mostly see the drawing)
+    if (Math.hypot(f.vx, f.vz) > 8) {
+      const target = Math.atan2(f.vz * .55, f.vx);
+      const diff = ((target - f.yaw) % TAU + TAU * 1.5) % TAU - Math.PI;
+      f.yaw += clamp(diff, -dt * 2.6, dt * 2.6);
+      f.yaw = ((f.yaw + Math.PI) % TAU + TAU) % TAU - Math.PI;
+    }
+    f.turn = Math.cos(f.yaw); if (Math.abs(f.turn) > .25) f.face = Math.sign(f.turn);
     f.ph += dt * (3 + Math.hypot(f.vx, f.vy) / f.L * 4);
   }
 
@@ -463,10 +471,9 @@ export class Tank {
         sg.drawImage(d.img, 0, v0 * ih, iw, shh, pad + off, v0 * ch, cw, ch / n + 1);
       }
     }, w * .15, 0);
-    const g = this.ctx;
-    g.save(); g.translate(sx, sy - h / 2); if (d.item.place.flip) g.scale(-1, 1);
-    this.blit(w * 1.3, h);
-    g.restore();
+    const g = this.ctx, T = Math.min(d.w, d.h) * .06;
+    const far = this.P(p.x, d.h / 2, p.z + T), near = this.P(p.x, d.h / 2, p.z - T);
+    this.slab(far, near, () => { if (d.item.place.flip) g.scale(-1, 1); });
     d.sc = { x: sx, y: sy - h / 2, w, h };
     if (this.decorate && this.sel === d) {
       g.save(); g.setLineDash([8, 6]); g.strokeStyle = '#5fd6e4'; g.lineWidth = 2;
@@ -488,6 +495,27 @@ export class Tank {
     sg.restore();
     if (fog > .01) { sg.globalCompositeOperation = 'source-atop'; sg.fillStyle = `rgba(${FOG},${fog})`; sg.fillRect(0, 0, tw, th); sg.globalCompositeOperation = 'source-over'; }
     this._tw = tw; this._th = th;
+  }
+  makeSide(dark) {
+    const tw = this._tw, th = this._th;
+    if (this.scr2.width < tw || this.scr2.height < th) { this.scr2.width = Math.max(this.scr2.width, this.scr.width); this.scr2.height = Math.max(this.scr2.height, this.scr.height); }
+    const g = this.sctx2;
+    g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, tw + 2, th + 2);
+    g.drawImage(this.scr, 0, 0, tw, th, 0, 0, tw, th);
+    g.globalCompositeOperation = 'source-atop'; g.fillStyle = `rgba(6,16,24,${dark})`; g.fillRect(0, 0, tw, th);
+    g.globalCompositeOperation = 'source-over';
+  }
+  blitSide() { const tw = this._tw, th = this._th, d = this.dpr; this.ctx.drawImage(this.scr2, 0, 0, tw, th, -tw / d / 2, -th / d / 2, tw / d, th / d); }
+  // draws a thick slab: darker copies from the far face to the near face, then the drawing on top
+  slab(far, near, place) {
+    const g = this.ctx, n = Math.min(40, Math.ceil(Math.hypot(near[0] - far[0], near[1] - far[1]) / .8));
+    if (n > 0) {
+      this.makeSide(.32);
+      for (let i = 0; i < n; i++) {
+        const k = i / n; g.save(); g.translate(lerp(far[0], near[0], k), lerp(far[1], near[1], k)); place(); this.blitSide(); g.restore();
+      }
+    }
+    g.save(); g.translate(near[0], near[1]); place(); this.blit(); g.restore();
   }
   blit() { const tw = this._tw, th = this._th, d = this.dpr; this.ctx.drawImage(this.scr, 0, 0, tw, th, -tw / d / 2, -th / d / 2, tw / d, th / d); }
 
@@ -511,14 +539,17 @@ export class Tank {
         sg.drawImage(f.img, u0 * iw, 0, sw, ih, u0 * cw, pad + off + ch * (1 - sq) / 2, cw / n + 1, ch * sq);
       }
     }, 0, h * .3);
-    // fish faces right in the drawing; the swap passes through edge-on for a 3D turn
-    let fx = f.turn; if (Math.abs(fx) < .07) fx = .07 * Math.sign(fx || 1);
+    // the fish turns on a real yaw angle; its body is extruded along the side normal
+    const yaw = f.yaw + (m.dyaw || 0);
+    let cx = Math.cos(yaw); const cmin = Math.min(.25, 3 / Math.max(w, 1)); if (Math.abs(cx) < cmin) cx = cmin * Math.sign(cx || 1);
+    const sideSign = Math.sign(Math.cos(f.yaw)) || 1;
     let rot = m.rot || 0;
-    if (!a || !a.def.lock) rot += -clamp(f.vy / (Math.abs(f.vx) + f.speed * .5), -.6, .6) * .5 * Math.sign(f.turn) + f.lean;
+    if (!a || !a.def.lock) rot += -clamp(f.vy / (Math.abs(f.vx) + f.speed * .5), -.6, .6) * .5 * sideSign + f.lean;
     else if (m.rot) rot = m.rot;
-    g.save(); g.translate(sx, sy); g.rotate(rot); g.scale(fx * (m.sx != null ? m.sx : 1), 1);
-    this.blit();
-    g.restore();
+    const T = f.thick * sc * .5, nx = -Math.sin(yaw) * T, nz = Math.cos(yaw) * T;
+    const A = this.P(x + nx, y, z + nz), B = this.P(x - nx, y, z - nz);
+    const [near, far] = A[2] >= B[2] ? [A, B] : [B, A];
+    this.slab(far, near, () => { g.rotate(rot); g.scale(cx * (m.sx != null ? m.sx : 1), 1); });
     f.sc = { x: sx, y: sy, r: Math.max(w, h) * .5, w, h };
   }
 
@@ -547,7 +578,7 @@ export class Tank {
     const pt = e => { const r = c.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
     c.addEventListener('pointerdown', e => {
       if (pr) return;
-      c.setPointerCapture(e.pointerId);
+      try { c.setPointerCapture(e.pointerId); } catch {}
       const p = pt(e), now = performance.now();
       this.hooks.onTouch && this.hooks.onTouch();
       if (this.decorate) {
