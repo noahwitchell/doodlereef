@@ -13,3 +13,14 @@ smooth, soft, painterly look on purpose.
 - `js/store.js` IndexedDB items {id, kind fish|decor, name, img dataURL, move, size, inTank, sway, place{x,z,s,flip}}.
 - `js/starter.js` seeds 2 fish + 1 coral on first run.
 - UI rules: dark UI, controls never resize/reflow (disable, don't remove).
+
+## 3D cut-out tank (v0.3, default view)
+- `js/tank3d.js` `Tank3D extends Tank`: reuses all sim logic (fish AI, ACTIONS, food, hoop, pointer/hit tests via
+  the same analytic `P()`), replaces only rendering. Three.js camera matches the 2D projection exactly
+  (fov from F, `setViewOffset` puts the horizon at `vy` = film shift). World z (depth) → three Z = -z.
+- `js/extrude.js`: drawing alpha → marching squares → RDP → Shapes with holes → bevelled ExtrudeGeometry.
+  UVs = x/y for every vertex, texture has edge colors bled outward, so side walls show the outline color.
+- Fish bend on the CPU each frame (side-to-side through the thickness + a little up/down), normals rotated
+  analytically, so shadows match. Thickness `THICK` = .065 of the shorter side (Noah: quarter of v0.2's).
+- `js/vendor/three.module.js` + `three.core.js` (r187, vendored so it works offline). View switch chip
+  saves `settings.view` ('2d'/'3d') and reloads.

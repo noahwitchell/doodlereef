@@ -38,12 +38,11 @@ const ACTIONS = {
     update: (t, f, a) => { f.y = lerp(a.y0, a.y1, ease(a.p)); } },
 };
 
+export { ACTIONS, clamp, lerp, rand, TAU, heart, star };
 export class Tank {
   constructor(canvas, hooks = {}) {
-    this.c = canvas; this.ctx = canvas.getContext('2d');
-    this.hooks = hooks;
-    this.scr = document.createElement('canvas'); this.sctx = this.scr.getContext('2d');
-    this.scr2 = document.createElement('canvas'); this.sctx2 = this.scr2.getContext('2d');
+    this.c = canvas; this.hooks = hooks;
+    this.initGfx();
     this.TH = 900; this.TD = 760; this.cd = 1500; this.camY = 520; this.camX = 0; this.top = 260;
     this.fish = []; this.decor = []; this.food = []; this.bubbles = []; this.drops = []; this.fx = [];
     this.hoop = { on: false, x: 0, y: 0, z: 0, R: 70, cd: 4, tricks: 0 };
@@ -54,6 +53,12 @@ export class Tank {
     this.last = performance.now();
     this.frame = this.frame.bind(this);
     requestAnimationFrame(this.frame);
+  }
+
+  initGfx() {
+    this.ctx = this.c.getContext('2d');
+    this.scr = document.createElement('canvas'); this.sctx = this.scr.getContext('2d');
+    this.scr2 = document.createElement('canvas'); this.sctx2 = this.scr2.getContext('2d');
   }
 
   // ---------- camera / projection ----------
@@ -126,7 +131,7 @@ export class Tank {
   sizeFish(f) {
     const len = this.L * f.item.size, a = f.img.height / f.img.width;
     const k = Math.min(1, 1.15 / a); // tall fish: limit height
-    f.L = len * k; f.H = f.L * a; f.thick = Math.min(f.L, f.H) * .26;
+    f.L = len * k; f.H = f.L * a; f.thick = Math.min(f.L, f.H) * .065;
   }
   addFish(item, img) { const f = this.makeFish(item, img, true); this.fish.push(f); return f; }
   retarget(f) {

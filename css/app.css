@@ -23,6 +23,7 @@ button { font: inherit; color: inherit; }
   background: rgba(19, 32, 43, .82); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
   white-space: nowrap; cursor: pointer; flex: none; }
 .chip:active { transform: scale(.96); }
+.view-chip { min-width: 52px; }
 .chip.primary { background: var(--accent); color: #062a31; border-color: transparent; font-weight: 600; }
 .chip.on, .chip.toggle.on { background: #24485a; border-color: var(--accent); color: #fff; }
 .chip:disabled { opacity: .35; pointer-events: none; }
@@ -118,7 +119,9 @@ button { font: inherit; color: inherit; }
   .brand { display: none; }
   .hud { padding-left: 8px; padding-right: 8px; }
   .hud-btns { margin-left: 0; gap: 5px; }
-  .hud-btns .chip { height: 34px; padding: 0 10px; font-size: 13px; }
+  .hud-btns .chip { height: 34px; padding: 0 8px; font-size: 12.5px; }
+  .hud-btns .view-chip { min-width: 38px; }
+  .hud-btns { gap: 4px; }
   .draw-body { flex-direction: column-reverse; }
   .tools { width: auto; flex-direction: row; padding: 6px 10px; overflow-x: auto; overflow-y: hidden; }
   .tools button { height: 40px; padding: 0 12px; }

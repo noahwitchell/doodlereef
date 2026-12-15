@@ -12,8 +12,10 @@ function loadImg(it) {
 }
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 2200); }
 
-// ---------- tank ----------
-const tank = new Tank($('#tank'), {
+// ---------- tank (3D cut-out renderer by default; 2D kept for comparison) ----------
+const use3D = settings.view !== '2d';
+const TankClass = use3D ? (await import('./tank3d.js')).Tank3D : Tank;
+const tank = new TankClass($('#tank'), {
   onTouch() { $('#hint').style.opacity = 0; },
   onSelect(d) { for (const id of ['#dSmaller', '#dBigger', '#dFlip', '#dStore']) $(id).disabled = !d; },
   onDecorMoved(item) { store.put(item); },
@@ -22,6 +24,8 @@ const tank = new Tank($('#tank'), {
 window.__tank = tank; // debug handle
 function refreshTank() { tank.setItems(items, images); }
 
+$('#viewBtn').textContent = use3D ? '3D' : '2D';
+$('#viewBtn').onclick = () => { settings.view = use3D ? '2d' : '3d'; saveSettings(); location.reload(); };
 $('#feedBtn').onclick = () => tank.feedRandom();
 $('#hoopBtn').onclick = () => { tank.hoop.on = settings.hoop = !settings.hoop; tank.hoop.cd = 1.5; saveSettings(); $('#hoopBtn').classList.toggle('on', settings.hoop); };
 $('#decorBtn').onclick = () => setDecorate(!tank.decorate);
