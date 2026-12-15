@@ -54,11 +54,17 @@
     <ellipse cx="270" cy="280" rx="152" ry="120" fill="none" stroke="#4a1c0c" stroke-width="9"/>
     <!-- shine -->
     <path d="M180 214 C210 184 262 172 300 176" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="12" stroke-linecap="round"/>
-    <!-- face -->
-    <ellipse cx="350" cy="312" rx="24" ry="15" fill="#ff5f7e" opacity=".55"/>
-    <circle cx="352" cy="252" r="32" fill="#fff" stroke="#4a1c0c" stroke-width="7"/>
-    <circle cx="360" cy="256" r="18" fill="#1d120c"/>
-    <circle cx="366" cy="248" r="7" fill="#fff"/>
-    <path d="M384 300 C392 314 410 316 420 302" fill="none" stroke="#4a1c0c" stroke-width="8" stroke-linecap="round"/>
+    <!-- silly face: mismatched cross-eyed googly eyes, goofy grin, floppy tongue -->
+    <ellipse cx="336" cy="326" rx="22" ry="13" fill="#ff5f7e" opacity=".55"/>
+    <circle cx="316" cy="198" r="58" fill="#fff" stroke="#4a1c0c" stroke-width="8"/>
+    <circle cx="340" cy="222" r="24" fill="#1d120c"/>
+    <circle cx="332" cy="213" r="7" fill="#fff"/>
+    <circle cx="398" cy="250" r="27" fill="#fff" stroke="#4a1c0c" stroke-width="7"/>
+    <circle cx="386" cy="261" r="10" fill="#1d120c"/>
+    <circle cx="383" cy="257" r="3.5" fill="#fff"/>
+    <path d="M352 298 C368 340 414 344 430 300 Z" fill="#5a1a12" stroke="#4a1c0c" stroke-width="7" stroke-linejoin="round"/>
+    <path d="M376 302 L376 318 L392 318 L392 303 Z" fill="#fff" stroke="#4a1c0c" stroke-width="3" stroke-linejoin="round"/>
+    <path d="M396 326 C392 362 404 384 422 378 C436 372 430 344 418 326 C412 320 402 320 396 326 Z" fill="#ff7a93" stroke="#4a1c0c" stroke-width="6" stroke-linejoin="round"/>
+    <path d="M410 334 L414 362" stroke="#d94d6c" stroke-width="4" stroke-linecap="round"/>
   </g>
 </g></svg>
