@@ -2,7 +2,9 @@
 // Every drawing becomes a bevelled cut-out solid that bends as it swims and catches real light.
 import * as THREE from './vendor/three.module.js';
 import { Tank, ACTIONS, SPECIES, spOf, clamp, rand, TAU, heart, star } from './tank.js';
-import { buildGeometry, bledTexture } from './extrude.js';
+import { buildGeometry, bledTexture, glowTextures } from './extrude.js';
+import { buildOrnament } from './ornmodels.js';
+import { ORN } from './ornaments.js';
 import { Water } from './water.js';
 
 const FOG = 0x0e3850;
@@ -85,6 +87,9 @@ export class Tank3D extends Tank {
     this.foodMesh.castShadow = true;
     this.dropMesh = inst(new THREE.SphereGeometry(1, 8, 6), new THREE.MeshStandardMaterial({ color: 0xd8f6ff, transparent: true, opacity: .85, roughness: .1 }), 300);
 
+    // volcano sparks
+    this.emberMesh = inst(new THREE.SphereGeometry(1, 10, 7), new THREE.MeshBasicMaterial({ color: 0xffa040, fog: false }), 90);
+
     // hoop: striped torus on a string
     const stripe = canvasTex(256, 8, (g, w, h) => { for (let i = 0; i < 16; i++) { g.fillStyle = i % 2 ? '#ff5d73' : '#fff3e8'; g.fillRect(i * w / 16, 0, w / 16, h); } });
     this.hoopGroup = new THREE.Group();
@@ -150,7 +155,7 @@ export class Tank3D extends Tank {
       side.rotation.y = -sx * Math.PI / 2; side.position.set(sx * TW / 2, HH / 2 - 20, -TD / 2); G.add(side);
     }
     // polished top edges of the glass
-    const rimM = new THREE.MeshStandardMaterial({ color: 0xa8dcd8, roughness: .18, roughnessMap: this.roughTex, emissive: 0x4c9090, emissiveIntensity: .6 });
+    const rimM = this.rimM = new THREE.MeshStandardMaterial({ color: 0xa8dcd8, roughness: .18, roughnessMap: this.roughTex, emissive: 0x4c9090, emissiveIntensity: .6 });
     const edge = (w, d, x, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, 9, d), rimM); m.position.set(x, HH, z); G.add(m); };
     edge(TW + 18, 9, 0, -TD - 4); for (const sx of [-1, 1]) edge(9, TD, sx * (TW / 2 + 4), -TD / 2);
     // the room itself, seen directly over the top of the tank
@@ -184,6 +189,7 @@ export class Tank3D extends Tank {
       return { m, k, base };
     });
     // rocks: lumpy, smooth-shaded stones half-sunk into the sand
+    this.rocks = []; this.groundKey = this.nightWas = null;
     for (const r of this.env.rocks) {
       const geo = new THREE.SphereGeometry(1, 32, 20), pos = geo.attributes.position, seed = rand(0, 100);
       for (let i = 0; i < pos.count; i++) {
@@ -195,7 +201,7 @@ export class Tank3D extends Tank {
       const g = 105 * r.tone | 0;
       const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: new THREE.Color(`rgb(${g},${g + 6},${g + 8})`), roughness: .92, roughnessMap: this.roughTex }));
       m.scale.set(r.r, r.r * r.sq, r.r * .85); m.position.set(r.x, r.r * r.sq * .35, -r.z); m.rotation.y = rand(0, 6);
-      m.castShadow = true; m.receiveShadow = true; G.add(m);
+      m.castShadow = true; m.receiveShadow = true; G.add(m); this.rocks.push({ m, r });
     }
     // lights follow the tank size
     this.key.position.set(-TW * .25, TH * 2.2, 700); this.key.target.position.set(0, 0, -TD / 2);
@@ -232,12 +238,12 @@ export class Tank3D extends Tank {
 
   // ---------- creatures ----------
   shapeFor(item, img, kind) {
-    const key = item.id + ':' + img.src.length + ':' + img.src.slice(-24);
+    const key = item.id + ':' + img.src.length + ':' + img.src.slice(-24) + ':' + (img.glow ? img.glow.src.length : 0);
     let c = this.geoCache.get(item.id);
     if (c && c.key === key) return c;
-    if (c) { c.geo.dispose(); c.tex.dispose(); }
+    if (c) { c.geo.dispose(); c.tex.dispose(); if (c.glow) { c.glow.map.dispose(); c.glow.halo.dispose(); } }
     const { geo, aspect } = buildGeometry(img, { thick: THICK * Math.min(1, img.height / img.width), anchor: kind === 'fish' ? 'center' : 'bottom' });
-    c = { key, geo, aspect, tex: bledTexture(img) };
+    c = { key, geo, aspect, tex: bledTexture(img), glow: img.glow ? glowTextures(img, img.glow) : null };
     this.geoCache.set(item.id, c);
     return c;
   }
@@ -250,8 +256,20 @@ export class Tank3D extends Tank {
     const mat = new THREE.MeshStandardMaterial({ map: shape.tex, roughness: .58, roughnessMap: this.roughTex, metalness: 0 });
     const mesh = new THREE.Mesh(geo, mat); mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false;
     const group = new THREE.Group(); group.rotation.order = 'YZX'; group.add(mesh); this.scene.add(group);
-    o = { group, mesh, shape, base: Float32Array.from(geo.attributes.position.array), nrm: Float32Array.from(geo.attributes.normal.array) };
+    let halo = null;
+    if (shape.glow) {
+      const q = shape.glow; mat.emissive.set(0xffffff); mat.emissiveMap = q.map; mat.emissiveIntensity = .12;
+      halo = new THREE.Mesh(new THREE.PlaneGeometry(q.hw, q.hh), new THREE.MeshBasicMaterial({ map: q.halo, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+      if (kind !== 'fish') halo.position.y = shape.aspect / 2; halo.position.z = .002; halo.renderOrder = 3; group.add(halo);
+    }
+    o = { halo, group, mesh, shape, base: Float32Array.from(geo.attributes.position.array), nrm: Float32Array.from(geo.attributes.normal.array) };
     this.objs.set(ent, o);
+    return o;
+  }
+  ornFor(d) {
+    let o = this.objs.get(d); const im = d.img, key = (im.art ? im.art.src.length + im.art.src.slice(-20) : '') + (im.glow ? im.glow.src.length : '');
+    if (!o) { o = buildOrnament(d.item.orn); this.scene.add(o.group); this.objs.set(d, o); o.key = ''; }
+    if (o.key !== key) { o.key = key; o.setArt(im.art, im.glow); }
     return o;
   }
   // swim bend: mostly side-to-side (through the body's thickness, like a real fish) plus a little up-down
@@ -283,7 +301,7 @@ export class Tank3D extends Tank {
     const pos = o.mesh.geometry.attributes.position, P = pos.array, B = o.base, a = o.shape.aspect;
     if (!on) { if (!o.still) { P.set(B); pos.needsUpdate = true; o.still = true; } return; }
     o.still = false;
-    for (let i = 0; i < P.length; i += 3) { const v = B[i + 1] / a; P[i] = B[i] + Math.sin(t * 1.1 + ph + v * 1.5) * .05 * v * v; }
+    for (let i = 0; i < P.length; i += 3) { const v = B[i + 1] / a; P[i] = B[i] + (Math.sin(t * 1.1 + ph + v * 1.5) * .05 + this.lean * .0016) * v * v; }
     pos.needsUpdate = true;
   }
 
@@ -311,6 +329,14 @@ export class Tank3D extends Tank {
     }
     for (const d of this.decor) {
       live.add(d);
+      if (d.item.orn) {
+        const o = this.ornFor(d), p = this.placeOf(d), k = d.h / o.box.w, st = d.o || { t: 0 };
+        o.group.position.set(p.x, 0, -p.z); o.pose(st);
+        o.group.scale.set(d.item.place.flip ? -k : k, k, k); if (d.item.place.flip) o.group.rotation.z *= -1;
+        o.u.uGlow.value = st.glow ?? .3; o.u.uNight.value = this.night;
+        const [sx, sy, s] = this.P(p.x, 0, p.z); d.sc = { x: sx, y: sy - d.h * s / 2, w: d.w * s, h: d.h * s };
+        continue;
+      }
       const o = this.objFor(d, 'decor'), p = this.placeOf(d);
       this.swayDecor(o, this.t, d.ph, !!d.item.sway);
       o.group.position.set(p.x, 0, -p.z);
@@ -319,7 +345,8 @@ export class Tank3D extends Tank {
       const [sx, sy, s] = this.P(p.x, 0, p.z);
       d.sc = { x: sx, y: sy - d.h * s / 2, w: d.w * s, h: d.h * s };
     }
-    for (const [ent, o] of this.objs) if (!live.has(ent)) { this.scene.remove(o.group); o.mesh.geometry.dispose(); o.mesh.material.dispose(); this.objs.delete(ent); }
+    for (const [ent, o] of this.objs) if (!live.has(ent)) { this.scene.remove(o.group); if (o.dispose) o.dispose(); else { o.mesh.geometry.dispose(); o.mesh.material.dispose(); if (o.halo) { o.halo.geometry.dispose(); o.halo.material.dispose(); } } this.objs.delete(ent); }
+      else if (o.halo) { o.mesh.material.emissiveIntensity = .12 + this.night * 1.25; o.halo.material.opacity = this.night * .8; o.halo.visible = this.night > .02; }
   }
 
   syncParticles() {
@@ -338,6 +365,9 @@ export class Tank3D extends Tank {
     const dm = this.dropMesh; n = 0;
     for (const d of this.drops) { if (n >= 300) break; M.compose(v.set(d.x, d.y, -d.z), q.identity(), s.setScalar(d.r)); dm.setMatrixAt(n++, M); }
     dm.count = n; dm.instanceMatrix.needsUpdate = true;
+    const em = this.emberMesh; n = 0;
+    for (const b of this.embers) { if (n >= 90) break; M.compose(v.set(b.x, b.y, -b.z), q.identity(), s.setScalar(b.r * Math.min(1, b.life))); em.setMatrixAt(n++, M); }
+    em.count = n; em.instanceMatrix.needsUpdate = true;
     const pm = this.playMesh; n = 0;
     for (const b of this.playB) { if (n >= 48) break; M.compose(v.set(b.x, b.y, -b.z), q.identity(), s.setScalar(b.r)); pm.setMatrixAt(n++, M); }
     pm.count = n; pm.instanceMatrix.needsUpdate = true;
@@ -369,14 +399,15 @@ export class Tank3D extends Tank {
     this.camera.lookAt(this.camX, this.camY, 0);
     if (this.kelp) for (const { m, k, base } of this.kelp) {
       const P = m.geometry.attributes.position.array;
-      for (let i = 0; i < P.length; i += 3) { const u = Math.max(0, base[i + 1] / k.h); P[i] = base[i] + Math.sin(t * .9 + k.ph + u * 2.2) * 30 * Math.pow(u, 1.3); P[i + 2] = Math.cos(t * .7 + k.ph + u * 1.7) * 12 * u; }
+      for (let i = 0; i < P.length; i += 3) { const u = Math.max(0, base[i + 1] / k.h); P[i] = base[i] + Math.sin(t * .9 + k.ph + u * 2.2) * 30 * Math.pow(u, 1.3) + this.lean * u * u; P[i + 2] = Math.cos(t * .7 + k.ph + u * 1.7) * 12 * u; }
       m.geometry.attributes.position.needsUpdate = true; if (this.odd) m.geometry.computeVertexNormals();
     }
     if (this.caus) {
       this.caus[0].material.map.offset.set(t * .012, t * .007);
       this.caus[1].material.map.offset.set(-t * .009, t * .011);
     }
-    if (this.rays) for (const { m, r } of this.rays) m.material.opacity = (Math.sin(t * .4 + r.ph) * .5 + .5) * .07 + .025;
+    if (this.rays) for (const { m, r } of this.rays) m.material.opacity = ((Math.sin(t * .4 + r.ph) * .5 + .5) * .07 + .025) * (1 - this.night * .65);
+    this.setNight(); this.clearGround();
     this.syncCreatures();
     this.syncParticles();
     this.water.u.uTime.value = t;
@@ -395,6 +426,26 @@ export class Tank3D extends Tank {
     this.drawOverlay();
   }
 
+  // day <-> night: lights, fog and water all follow this.night
+  setNight() {
+    const n = this.night; if (n === this.nightWas) return; this.nightWas = n;
+    const mix = (c, a, b) => c.set(a).lerp(new THREE.Color(b), n);
+    this.hemi.intensity = 1.25 - n * .6; mix(this.hemi.color, 0xb8f0ff, 0x5f86ff); mix(this.hemi.groundColor, 0xc8ae84, 0x2a3560);
+    this.key.intensity = 2.4 - n * 1.6; mix(this.key.color, 0xfff1dc, 0x88a8ff);
+    this.rim.intensity = 1.1 + n * .3; mix(this.scene.fog.color, FOG, 0x060e26);
+    mix(this.roomMesh.material.color, 0x46505a, 0x1c2030); mix(this.rimM.emissive, 0x4c9090, 0x1c3a58);
+    this.bubbleMesh.material.emissiveIntensity = .25 - n * .15;
+    for (const c of this.caus) c.material.opacity = .32 * (1 - n * .78);
+    this.water.u.uNight.value = n;
+  }
+  // plants and rocks step aside where an ornament stands
+  clearGround() {
+    const os = this.decor.filter(d => d.item.orn), key = os.map(d => [d.item.orn, d.w, d.item.place.x, d.item.place.z].join()).join(';') + this.TW; if (key === this.groundKey) return; this.groundKey = key;
+    const hit = (x, z, r) => os.some(d => { const p = this.placeOf(d); return Math.abs(x - p.x) < d.w * .5 + r && Math.abs(z - p.z) < ORN[d.item.orn].dep * d.k * .5 + r; });
+    for (const { m, k } of this.kelp) m.visible = !hit(k.x, k.z, 22);
+    for (const { m, r } of this.rocks) m.visible = !hit(r.x, r.z, r.r * .8);
+  }
+
   // running slow for a couple of seconds? drop the resolution one notch
   watchSpeed() {
     const now = performance.now(), d = now - (this.lastN ?? now); this.lastN = now;
@@ -404,7 +455,7 @@ export class Tank3D extends Tank {
   }
 
   drawOverlay() {
-    const g = this.ctx, busy = this.fx.length > 0 || (this.decorate && this.sel);
+    const g = this.ctx, busy = this.fx.length > 0 || this.laser.heat > 0 || (this.decorate && this.sel);
     if (!busy && !this.ovDirty) return; // nothing to draw or erase
     this.ovDirty = busy;
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -419,6 +470,7 @@ export class Tank3D extends Tank {
       else if (e.type === 'ring') { g.beginPath(); g.arc(e.x, e.y, e.r * (1 + p * 2), 0, TAU); g.strokeStyle = `rgba(255,255,255,${.8 * (1 - p)})`; g.lineWidth = 4 * (1 - p) + 1; g.stroke(); }
       else if (e.type === 'spark') { g.globalAlpha = 1 - p; star(g, e.x, e.y, e.s); g.fillStyle = '#fff6b0'; g.fill(); g.globalAlpha = 1; }
     }
+    this.drawLaser(g);
     if (this.decorate && this.sel && this.sel.sc) {
       const c = this.sel.sc;
       g.save(); g.setLineDash([8, 6]); g.strokeStyle = '#5fd6e4'; g.lineWidth = 2;

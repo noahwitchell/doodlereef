@@ -182,3 +182,12 @@ button { font: inherit; color: inherit; }
 
 .lasso-tip { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); padding: 7px 14px; border-radius: 99px; background: rgba(10,18,26,.85); color: #e8f4f8; font-size: 13px; font-weight: 600; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .15s; }
 .lasso-tip.show { opacity: 1; }
+
+/* ---------- ornaments + challenges ---------- */
+.card-btn { position: absolute; left: 14px; bottom: calc(14px + var(--safe-b)); }
+.card-text { font-size: 24px; font-weight: 700; line-height: 1.25; margin: 10px 0 12px; min-height: 90px; display: flex; align-items: center; justify-content: center; }
+#cardNext { min-height: 40px; }
+.up-item .pic { width: 52px; height: 52px; flex: none; object-fit: contain; border-radius: 10px; background: radial-gradient(ellipse at 50% 30%, #2a7896, #113a4e); padding: 3px; }
+.up-item.locked .pic { filter: grayscale(1) brightness(.5); }
+.unlock-img { display: block; height: 150px; max-width: 100%; margin: 12px auto 4px; object-fit: contain; }
+@media (max-width: 700px) { .card-btn { left: 8px; height: 34px; padding: 0 11px; font-size: 12.5px; } .hint { bottom: calc(58px + var(--safe-b)); } }

@@ -94,6 +94,12 @@ export function createDrawer({ onDone, onCancel }) {
   for (const c of [paint, live, guide]) { c.width = W; c.height = H; }
   const ctx = paint.getContext('2d', { willReadFrequently: true });
   const lctx = live.getContext('2d');
+  const glo = document.createElement('canvas'); glo.width = W; glo.height = H; // just the Glow strokes: they light up in Night Mode
+  const xctx = glo.getContext('2d', { willReadFrequently: true });
+  let gloShot = null; // shared between undo steps until the next Glow stroke (null = no glow yet)
+  const shot = () => ({ p: ctx.getImageData(0, 0, W, H), g: gloShot });
+  function unshot(s) { ctx.putImageData(s.p, 0, 0); if (s.g !== gloShot) { gloShot = s.g; if (s.g) xctx.putImageData(s.g, 0, 0); else xctx.clearRect(0, 0, W, H); } }
+  const gloChanged = () => { gloShot = xctx.getImageData(0, 0, W, H); };
   const gctx = guide.getContext('2d');
 
   const saved = JSON.parse(localStorage.getItem(PKEY) || '{}');
@@ -162,7 +168,9 @@ export function createDrawer({ onDone, onCancel }) {
     gctx.strokeStyle = light ? 'rgba(0,0,0,.16)' : 'rgba(255,255,255,.2)';
     gctx.fillStyle = light ? 'rgba(0,0,0,.28)' : 'rgba(255,255,255,.32)';
     gctx.font = '600 30px -apple-system, system-ui, sans-serif';
-    if (st.kind === 'fish') {
+    if (st.prompt) { gctx.textAlign = 'left'; gctx.fillText(st.prompt, 40, st.orn ? 44 : H - 60, W - 80); }
+    if (st.orn) { const r = st.orn.r; gctx.imageSmoothingQuality = 'high'; gctx.drawImage(st.orn.im, r.x, r.y, r.w, r.h); }
+    else if (st.kind === 'fish') {
       const G = GUIDES[st.guide] || GUIDES.fish;
       gctx.lineJoin = gctx.lineCap = 'round';
       G.draw(gctx);
@@ -178,14 +186,14 @@ export function createDrawer({ onDone, onCancel }) {
 
   // ---------- undo ----------
   function snap() {
-    st.undo.push(ctx.getImageData(0, 0, W, H));
+    st.undo.push(shot());
     if (st.undo.length > 25) st.undo.shift();
     st.redo.length = 0; syncUndo();
   }
   function syncUndo() { $('#undoBtn').disabled = !st.undo.length && !held; $('#redoBtn').disabled = !st.redo.length; }
-  $('#undoBtn').onclick = () => { heldCommit(); if (!st.undo.length) return; st.redo.push(ctx.getImageData(0, 0, W, H)); ctx.putImageData(st.undo.pop(), 0, 0); syncUndo(); };
-  $('#redoBtn').onclick = () => { if (!st.redo.length) return; st.undo.push(ctx.getImageData(0, 0, W, H)); ctx.putImageData(st.redo.pop(), 0, 0); syncUndo(); };
-  $('#clearBtn').onclick = () => { heldCommit(); snap(); ctx.clearRect(0, 0, W, H); };
+  $('#undoBtn').onclick = () => { heldCommit(); if (!st.undo.length) return; st.redo.push(shot()); unshot(st.undo.pop()); syncUndo(); };
+  $('#redoBtn').onclick = () => { if (!st.redo.length) return; st.undo.push(shot()); unshot(st.redo.pop()); syncUndo(); };
+  $('#clearBtn').onclick = () => { heldCommit(); snap(); ctx.clearRect(0, 0, W, H); xctx.clearRect(0, 0, W, H); gloShot = null; };
 
   // ---------- toolbar ----------
   $('#tools').onclick = e => {
@@ -458,7 +466,7 @@ export function createDrawer({ onDone, onCancel }) {
   function pathPreview() { lctx.clearRect(0, 0, W, H); if (st.tool === 'glow') return glowPaint(lctx, false); for (const S of strokes) (st.tool === 'tentacle' ? tentaclePaint : jellyPaint)(lctx, S); }
   let pathDue = false;
   function pathSoon() { if (pathDue) return; pathDue = true; requestAnimationFrame(() => { pathDue = false; if (cur && strokes && PATH_TOOLS.has(st.tool)) pathPreview(); }); }
-  function pathCommit() { lctx.clearRect(0, 0, W, H); if (st.tool === 'glow') return glowPaint(ctx, true); for (const S of strokes) (st.tool === 'tentacle' ? tentaclePaint : jellyPaint)(ctx, S); }
+  function pathCommit() { lctx.clearRect(0, 0, W, H); if (st.tool === 'glow') { glowPaint(ctx, true); glowPaint(xctx, true); gloChanged(); return; } for (const S of strokes) (st.tool === 'tentacle' ? tentaclePaint : jellyPaint)(ctx, S); }
 
   // ---------- lasso ----------
   function lassoPath(pts) { const p = new Path2D(); pts.forEach((q, i) => i ? p.lineTo(q.x, q.y) : p.moveTo(q.x, q.y)); p.closePath(); return p; }
@@ -519,7 +527,7 @@ export function createDrawer({ onDone, onCancel }) {
     let ang = Math.atan2(dy, dx); const step = Math.PI / 4, near = Math.round(ang / step) * step;
     if (Math.abs(ang - near) < .07) ang = near; // snap to flat / upright / 45°
     dx = Math.cos(ang) * len; dy = Math.sin(ang) * len;
-    ctx.putImageData(st.undo[st.undo.length - 1], 0, 0);
+    ctx.putImageData(st.undo[st.undo.length - 1].p, 0, 0);
     lctx.clearRect(0, 0, W, H);
     strokes = strokes.map(S => newStroke(S.map));
     const n = Math.max(2, Math.ceil(len / 3));
@@ -549,9 +557,9 @@ export function createDrawer({ onDone, onCancel }) {
   function abortStroke() {
     if (!cur) return;
     clearTimeout(cur.timer);
-    if (st.tool !== 'lasso' && st.undo.length) ctx.putImageData(st.undo.pop(), 0, 0);
+    if (st.tool !== 'lasso' && st.undo.length) unshot(st.undo.pop());
     lctx.clearRect(0, 0, W, H); live.style.filter = '';
-    if (cur.prior) { ctx.putImageData(st.undo.pop(), 0, 0); held = cur.prior; heldPreview(); } // it was a pinch, not a tap: lasso stays live
+    if (cur.prior) { unshot(st.undo.pop()); held = cur.prior; heldPreview(); } // it was a pinch, not a tap: lasso stays live
     syncUndo();
     cur = null; strokes = null;
   }
@@ -674,49 +682,67 @@ export function createDrawer({ onDone, onCancel }) {
   }
 
   // ---------- export: crop to drawn pixels, cap size ----------
-  function exportPNG() {
-    const d = ctx.getImageData(0, 0, W, H).data;
+  const cut = (src, x, y, w, h, k) => { const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k)); const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(src, x, y, w, h, 0, 0, c.width, c.height); return c; };
+  // Glow strokes that are still showing: drops anything erased or painted over since
+  function glowLeft(d) {
+    if (!gloShot) return null;
+    const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'), im = xctx.getImageData(0, 0, W, H), q = im.data; let n = 0;
+    for (let i = 0; i < q.length; i += 4) {
+      const a = q[i + 3]; if (!a) continue;
+      const off = a > 150 ? Math.abs(q[i] - d[i]) + Math.abs(q[i + 1] - d[i + 1]) + Math.abs(q[i + 2] - d[i + 2]) : 0;
+      q[i + 3] = off > 170 ? 0 : a * d[i + 3] / 255; if (q[i + 3] > 60) n++;
+    }
+    if (n < 30) return null;
+    g.putImageData(im, 0, 0); return c;
+  }
+  function exportArt() {
+    const d = ctx.getImageData(0, 0, W, H).data, glow = glowLeft(d);
+    if (st.orn) { // paint on an ornament: always the ornament's own rectangle, trimmed to its shape
+      const r = st.orn.r, k = Math.min(1.2, 760 / Math.max(r.w, r.h));
+      const trim = src => { const c = cut(src, r.x, r.y, r.w, r.h, k), g = c.getContext('2d'); g.globalCompositeOperation = 'destination-in'; g.drawImage(st.orn.im, 0, 0, c.width, c.height); return c.toDataURL('image/png'); };
+      let any = false; for (let i = 3; i < d.length; i += 4) if (d[i] > 10) { any = true; break; }
+      return { img: any ? trim(paint) : null, glow: glow ? trim(glow) : null };
+    }
     let x0 = W, y0 = H, x1 = -1, y1 = -1;
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       if (d[(y * W + x) * 4 + 3] > 10) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
     }
     if (x1 < 0) return null;
     const pad = 6; x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(W - 1, x1 + pad); y1 = Math.min(H - 1, y1 + pad);
-    const cw = x1 - x0 + 1, ch = y1 - y0 + 1, k = Math.min(1, 640 / Math.max(cw, ch));
-    const out = document.createElement('canvas'); out.width = Math.round(cw * k); out.height = Math.round(ch * k);
-    const o = out.getContext('2d'); o.imageSmoothingQuality = 'high';
-    o.drawImage(paint, x0, y0, cw, ch, 0, 0, out.width, out.height);
-    return out.toDataURL('image/png');
+    const cw = x1 - x0 + 1, ch = y1 - y0 + 1, k = Math.min(1, 640 / Math.max(cw, ch)), png = c => cut(c, x0, y0, cw, ch, k).toDataURL('image/png');
+    return { img: png(paint), glow: glow ? png(glow) : null };
   }
 
   $('#doneBtn').onclick = () => {
     heldCommit();
-    const url = exportPNG();
-    if (!url) return onDone(null);
-    onDone({ img: url, kind: st.kind, editing: st.editing });
+    const r = exportArt();
+    if (!r) return onDone(null);
+    onDone({ ...r, kind: st.kind, editing: st.editing, orn: !!st.orn });
   };
   $('#dCancel').onclick = () => onCancel();
   syncTex(); syncBrushOpts();
 
   return {
-    open(kind = 'fish', existing = null, guideId = null) {
+    // orn = { im } : paint on top of a ready-made ornament. prompt = the challenge text
+    open(kind = 'fish', existing = null, guideId = null, { prompt = '', orn = null } = {}) {
       held = null; heldPreview();
+      st.prompt = prompt; st.orn = null;
+      if (orn) { const k = Math.min(W * .84 / orn.im.width, (H - 110) / orn.im.height), w = orn.im.width * k, h = orn.im.height * k; st.orn = { im: orn.im, r: { x: (W - w) / 2, y: H - 30 - h, w, h } }; }
       resetView(); setGuide(guideId || (existing && existing.species) || 'fish');
       st.editing = existing; st.undo.length = 0; st.redo.length = 0; syncUndo();
-      ctx.clearRect(0, 0, W, H); lctx.clearRect(0, 0, W, H);
+      ctx.clearRect(0, 0, W, H); lctx.clearRect(0, 0, W, H); xctx.clearRect(0, 0, W, H); gloShot = null;
       setKind(existing ? existing.kind : kind);
       for (const b of $('#kindSeg').children) b.disabled = !!existing;
       requestAnimationFrame(fit);
-      if (existing) {
-        const im = new Image();
-        im.onload = () => {
-          const k = Math.min(W * .8 / im.width, H * .8 / im.height, 1.6);
-          const w = im.width * k, h = im.height * k;
-          const y = st.kind === 'decor' ? H - 50 - h : (H - h) / 2;
-          ctx.drawImage(im, (W - w) / 2, y, w, h);
-        };
-        im.src = existing.img;
-      }
+      if (!existing) return;
+      const load = (src, then) => { if (!src) return; const im = new Image(); im.onload = () => { if (st.editing === existing) then(im); }; im.src = src; };
+      const spot = im => {
+        if (st.orn) return Object.values(st.orn.r);
+        const k = Math.min(W * .8 / im.width, H * .8 / im.height, 1.6), w = im.width * k, h = im.height * k;
+        return [(W - w) / 2, st.kind === 'decor' ? H - 50 - h : (H - h) / 2, w, h];
+      };
+      load(st.orn ? existing.art : existing.img, im => ctx.drawImage(im, ...spot(im)));
+      load(existing.glow, im => { xctx.drawImage(im, ...spot(im)); gloChanged(); });
     },
   };
 }

@@ -17,7 +17,7 @@ export class Water {
     this.u = { // shared uniforms
       uTank: { value: new THREE.Vector3(1, 1, 1) }, uTime: { value: 0 }, uMirror: { value: this.mirror.texture }, uMirrorM: { value: new THREE.Matrix4() },
       uRoom: { value: new THREE.TextureLoader().load('img/room.jpg', t => { t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.MirroredRepeatWrapping; t.needsUpdate = true; }) },
-      uRoomBox: { value: new THREE.Vector4(0, 0, 1, 1) }, uRoomZ: { value: -2000 }, uMirrorPass: { value: 0 },
+      uRoomBox: { value: new THREE.Vector4(0, 0, 1, 1) }, uRoomZ: { value: -2000 }, uMirrorPass: { value: 0 }, uNight: { value: 0 },
     };
     this.vcam = new THREE.PerspectiveCamera();
   }
@@ -38,12 +38,12 @@ export class Water {
     return new THREE.ShaderMaterial({
       uniforms: this.u, side: THREE.DoubleSide, transparent: true, depthWrite: false,
       vertexShader: `${WAVES} varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.); w.y += waves(w.xz).x; vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
-      fragmentShader: `${WAVES} uniform sampler2D uMirror; uniform mat4 uMirrorM; varying vec3 vW;
+      fragmentShader: `${WAVES} uniform sampler2D uMirror; uniform mat4 uMirrorM; uniform float uNight; varying vec3 vW;
         void main(){ vec3 f = waves(vW.xz);
           vec4 q = uMirrorM * vec4(vW.x, uTank.y, vW.z, 1.); vec2 m = q.xy / q.w + vec2(-f.y, -f.z * 1.6) * .42;
           vec3 col = texture2D(uMirror, clamp(m, .002, .998)).rgb * vec3(.9, 1., 1.02);
           float crest = clamp(f.z * 4. + .35, 0., 1.); // the room's light catching the near side of each wave
-          col += vec3(.05, .16, .2) * crest + vec3(.25, .45, .5) * pow(crest, 5.) * .35;
+          col += (vec3(.05, .16, .2) * crest + vec3(.25, .45, .5) * pow(crest, 5.) * .35) * mix(vec3(1.), vec3(.16, .2, .34), uNight);
           gl_FragColor = vec4(col, .88);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -55,7 +55,7 @@ export class Water {
     return new THREE.ShaderMaterial({
       uniforms: this.u, transparent: true, depthWrite: false, side: THREE.DoubleSide,
       vertexShader: `${WAVES} varying float vV; void main(){ vV = uv.y; vec4 w = modelMatrix * vec4(position, 1.); w.y += waves(vec2(w.x, 0.)).x; gl_Position = projectionMatrix * viewMatrix * w; }`,
-      fragmentShader: `varying float vV; void main(){ float a = smoothstep(0., .6, vV) * (1. - smoothstep(.8, 1., vV)); gl_FragColor = vec4(vec3(.72, .95, 1.), a * .75);
+      fragmentShader: `varying float vV; uniform float uNight; void main(){ float a = smoothstep(0., .6, vV) * (1. - smoothstep(.8, 1., vV)); gl_FragColor = vec4(vec3(.72, .95, 1.), a * .75 * (1. - .6 * uNight));
         #include <colorspace_fragment>
       }`,
     });
@@ -65,7 +65,7 @@ export class Water {
     return new THREE.ShaderMaterial({
       uniforms: this.u,
       vertexShader: 'varying vec3 vW, vN; varying vec2 vUv; void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; vN = mat3(modelMatrix) * normal; gl_Position = projectionMatrix * viewMatrix * w; }',
-      fragmentShader: `${WAVES} uniform sampler2D uRoom; uniform vec4 uRoomBox; uniform float uRoomZ, uMirrorPass; varying vec3 vW, vN; varying vec2 vUv;
+      fragmentShader: `${WAVES} uniform sampler2D uRoom; uniform vec4 uRoomBox; uniform float uRoomZ, uMirrorPass, uNight; varying vec3 vW, vN; varying vec2 vUv;
         vec3 room(vec3 p, vec3 d){ float t = d.z < -.02 ? min((uRoomZ - p.z) / d.z, 6000.) : 6000.; vec2 h = p.xy + d.xy * t; return texture2D(uRoom, (h - uRoomBox.xy) / uRoomBox.zw + .5).rgb; }
         vec3 wall(float y){ float k = clamp(y / uTank.y, 0., 1.); return mix(mix(vec3(.0075, .072, .125), vec3(.0137, .153, .262), smoothstep(0., .55, k)), vec3(.042, .361, .539), smoothstep(.5, 1., k)); }
         void main(){
@@ -85,6 +85,7 @@ export class Water {
           col *= .62 + .38 * smoothstep(0., 90., e);
           col += (p.y < line ? vec3(.10, .32, .38) : vec3(.10, .17, .19)) * (1. - smoothstep(2., 6., e));
           col += vec3(.35, .6, .65) * (1. - smoothstep(0., 5., abs(vW.y - line))) * .6; // waterline bead
+          col *= mix(vec3(1.), vec3(.13, .16, .3), uNight); // moonlight
           gl_FragColor = vec4(col, 1.);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>

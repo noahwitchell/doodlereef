@@ -31,8 +31,9 @@
       </div>
     </header>
     <div id="hint" class="hint">Tap a fish for its special move · stroke it to pet · tap above the water to feed</div>
+    <button id="cardBtn" class="chip card-btn">Challenge</button>
     <div id="decorBar" class="decor-bar hidden">
-      <span class="decor-label">Drag decorations around the floor</span>
+      <span class="decor-label">Drag decorations and ornaments around the floor</span>
       <button id="dSmaller" class="chip" disabled>Smaller</button>
       <button id="dBigger" class="chip" disabled>Bigger</button>
       <button id="dFlip" class="chip" disabled>Flip</button>
@@ -154,6 +155,8 @@
         <button id="toysClose" class="chip">Close</button>
       </div>
       <div class="up-bar"><div id="upFill"></div></div>
+      <div class="lbl">Ornaments, earned with drawing challenges</div>
+      <div id="ornList" class="up-list"></div>
       <div class="lbl">Toys</div>
       <div id="toyList" class="up-list"></div>
       <div class="lbl">Sea life you can draw</div>
@@ -161,9 +164,24 @@
     </div>
   </div>
 
+  <!-- ============ DRAWING CHALLENGE ============ -->
+  <div id="cardSheet" class="sheet-wrap hidden">
+    <div class="sheet unlock">
+      <div class="unlock-kicker">Drawing challenge</div>
+      <div id="cardText" class="card-text"></div>
+      <div id="cardNext" class="unlock-blurb"></div>
+      <div class="sheet-row btns">
+        <button id="cardClose" class="chip">Close</button>
+        <button id="cardSkip" class="chip">Skip</button>
+        <button id="cardGo" class="chip primary">Draw it</button>
+      </div>
+    </div>
+  </div>
+
   <div id="unlockSheet" class="sheet-wrap hidden">
     <div class="sheet unlock">
-      <div class="unlock-kicker">Tank upgrade!</div>
+      <div id="unlockKicker" class="unlock-kicker">Tank upgrade!</div>
+      <img id="unlockImg" class="unlock-img hidden" alt="">
       <div id="unlockName" class="unlock-name"></div>
       <div id="unlockBlurb" class="unlock-blurb"></div>
       <div class="sheet-row btns">

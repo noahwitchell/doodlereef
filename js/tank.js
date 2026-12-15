@@ -1,5 +1,6 @@
 // The aquarium: flat drawings as billboards inside a real 3D box (perspective camera),
 // with wavy slice-warped swimming, special moves, petting, food and a hoop.
+import { ORN, ORN_ACTIONS, tickOrnament, tapOrnament } from './ornaments.js';
 const TAU = Math.PI * 2;
 const rand = (a, b) => a + Math.random() * (b - a);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -34,6 +35,7 @@ const ACTIONS = {
       f.y = a.y0 + (a.peakY - a.y0) * 4 * a.p * (1 - a.p);
       if (a.z1 != null) f.z = lerp(a.zs, a.z1, Math.min(1, a.p * 3));
     } },
+  ...ORN_ACTIONS,
   drop: { lock: true, dur: 1.1, mods: (f, p) => ({ rot: Math.sin(p * 9) * .2 * (1 - p), amp: 2 }),
     update: (t, f, a) => { f.y = lerp(a.y0, a.y1, ease(a.p)); } },
 };
@@ -59,6 +61,9 @@ export class Tank {
     this.toys = { ball: false, wand: false, pearl: false };
     this.ball = null; this.ballCd = 2; this.playB = []; this.popped = 0;
     this.chest = { open: 0, want: 0, pearl: null, closeT: 0, wins: 0 };
+    this.embers = []; this.night = 0; this.nightOn = false;       // volcano sparks; night 0..1
+    this.laser = { x: 0, y: 0, z: 0, on: false, heat: 0 };          // the dot fish chase
+    this.flow = 0; this.lean = 0;                                  // current: sideways push, and how far plants lean
     this.decorate = false; this.sel = null; this.t = 0; this.aer = 0;
     this.resize();
     addEventListener('resize', () => this.resize());
@@ -126,6 +131,7 @@ export class Tank {
   // ---------- creatures ----------
   setItems(items, images) {
     const keepF = new Map(this.fish.map(f => [f.item.id, f]));
+    const keepD = new Map(this.decor.map(d => [d.item.id, d]));
     this.fish = []; this.decor = [];
     for (const it of items) {
       if (!it.inTank) continue;
@@ -134,7 +140,11 @@ export class Tank {
         const old = keepF.get(it.id);
         if (old) { old.item = it; old.img = img; this.sizeFish(old); this.fish.push(old); }
         else this.fish.push(this.makeFish(it, img));
-      } else this.decor.push({ item: it, img, ph: rand(0, TAU) });
+      } else this.decor.push(Object.assign(keepD.get(it.id) || { ph: rand(0, TAU) }, { item: it, img }));
+    }
+    for (const f of this.fish) { // ornament put away while a fish was busy with it
+      if (f.task && f.task.d && !this.decor.includes(f.task.d)) f.task = null;
+      if (f.action && f.action.d && !this.decor.includes(f.action.d)) { f.action = null; this.retarget(f); }
     }
   }
   makeFish(item, img, enter = false) {
@@ -237,6 +247,7 @@ export class Tank {
     }
     for (const f of this.fish) this.updFish(f, dt);
     this.updToys(dt);
+    this.updExtras(dt);
     // food sinks with a little flutter
     for (const k of this.food) {
       k.y += k.vy * dt; k.ph += dt * 3; k.x += Math.sin(k.ph) * 12 * dt; k.rot += dt;
@@ -246,7 +257,8 @@ export class Tank {
     this.food = this.food.filter(k => k.life > 0 && !k.eaten);
     // bubbles
     this.aer -= dt;
-    if (this.aer <= 0) { this.aer = rand(.08, .22); this.bubble(this.TW * .36 + rand(-6, 6), 10, this.TD * .82, rand(3, 8)); }
+    if (this.aer <= 0 && !this.decor.some(d => d.item.orn === 'filter')) { // loose bubbles until there's a real filter
+      this.aer = rand(.08, .22); this.bubble(this.TW * .36 + rand(-6, 6), 10, this.TD * .82, rand(3, 8)); }
     for (const b of this.bubbles) { b.y += b.vy * dt; b.ph += dt * 4; b.x += (Math.sin(b.ph) * 18 + b.vx) * dt; b.vx *= .96; }
     this.bubbles = this.bubbles.filter(b => b.y < TH - 4);
     for (const d of this.drops) { d.vy -= 1100 * dt; d.x += d.vx * dt; d.y += d.vy * dt; d.z += d.vz * dt; }
@@ -272,6 +284,7 @@ export class Tank {
         f.action = null;
         if (a.hoop) { this.hoop.tricks++; const [sx, sy] = this.P(this.hoop.x, this.hoop.y, this.hoop.z); this.sparkle(sx, sy, 16); f.task = null; this.hooks.onTrick && this.hooks.onTrick(this.hoop.tricks); }
         if (a.type === 'leap' || a.type === 'drop') { f.vx = f.face * f.speed * .6; f.vy = -40; this.retarget(f); }
+        else if (a.def.lock) { f.vx = f.face * f.speed * .6; f.vy = 0; f.vz = -f.speed * .3; this.retarget(f); if (a.type === 'ride') this.act(f, 'content'); }
       }
       f.ph += dt * (a.def.lock ? 9 : 6);
       if (a.def.lock) return;
@@ -284,7 +297,15 @@ export class Tank {
     f.eatCd -= dt; f.full -= dt; f.tt -= dt;
     let tx = f.tx, ty = f.ty, tz = f.tz, sp = f.speed;
     // tasks
-    if (f.task && f.task.type === 'hoop' && this.hoop.on) {
+    if (this.laser.heat > 0) {
+      const q = this.laser, d = Math.hypot(f.x - q.x, f.y - q.y, f.z - q.z);
+      f.task = null; tx = q.x - f.face * f.L * .35 + Math.sin(f.item.created || 0) * 50; ty = q.y + Math.cos(f.item.created || 0) * 40; tz = q.z + Math.sin(f.ph * .2) * 30; sp *= f.item.species === 'jelly' ? 1.6 : 2.4; f.tt = .5;
+      if (d < f.L * .6 && !f.action && Math.random() < dt * .5) this.act(f, Math.random() < .5 ? 'wiggle' : 'gulp');
+    } else if (f.task && f.task.type === 'orn') {
+      const k = f.task, q = k.pts[0]; tx = q.x; ty = q.y; tz = q.z; sp *= 1.8; k.t += dt;
+      if (Math.hypot(f.x - tx, f.y - clamp(ty, f.H * .5 + 12, this.TH - f.H * .5 - 8), f.z - clamp(tz, 30, this.TD - 30)) < Math.max(30, f.L * .3)) { k.pts.shift(); if (!k.pts.length) { f.task = null; k.done(f); return; } }
+      if (k.t > 16) f.task = null;
+    } else if (f.task && f.task.type === 'hoop' && this.hoop.on) {
       const D = Math.min(280, this.TW * .22), dir = f.task.dir;
       tx = this.hoop.x - dir * D; ty = this.TH - f.H * .9 - 20; tz = this.hoop.z; sp *= 1.6;
       f.task.t += dt;
@@ -333,7 +354,8 @@ export class Tank {
     const want = sp * Math.min(1, d / (f.L * 1.2)) * slow;
     const k = Math.min(1, dt * 1.4);
     f.vx += (dx / d * want - f.vx) * k; f.vy += (dy / d * want * .6 - f.vy) * k; f.vz += (dz / d * want * .7 - f.vz) * k;
-    f.x += f.vx * dt; f.y += f.vy * dt; f.z += f.vz * dt;
+    f.x += (f.vx + this.flow * .55) * dt; f.y += f.vy * dt; f.z += f.vz * dt;
+    this.steerClear(f, dt);
     const mx = this.TW / 2 - f.L * .55;
     if (Math.abs(f.x) > mx) { f.x = Math.sign(f.x) * mx; f.vx = 0; }
     f.y = clamp(f.y, f.H * .5 + 12, this.TH - f.H * .5 - 8); f.z = clamp(f.z, 30, this.TD - 30);
@@ -351,10 +373,60 @@ export class Tank {
     f.ph += dt * (spc === SPECIES.jelly || spc === SPECIES.octopus ? 1.8 : spc.floor ? 2 + Math.hypot(f.vx, f.vz) / f.L * 8 : 3 + Math.hypot(f.vx, f.vy) / f.L * 4);
   }
 
+  // swim around ornaments instead of through them
+  steerClear(f, dt) {
+    const fl = spOf(f).floor;
+    for (const d of this.decor) {
+      if (!d.item.orn || (f.task && f.task.d === d)) continue;
+      const p = this.placeOf(d), dep = ORN[d.item.orn].dep * d.k;
+      const dx = (f.x - p.x) / (d.w * .5 + f.L * .3), dy = fl ? 0 : (f.y - d.h * .4) / (d.h * .6 + f.H * .4), dz = (f.z - p.z) / (dep * .5 + 35), e = Math.hypot(dx, dy, dz);
+      if (e >= 1) continue;
+      const push = (1 - e) * 420 * dt;
+      if (!fl) f.y += push; f.x += Math.sign(dx || 1) * push * (fl ? 1 : .5); f.z += Math.sign(dz || 1) * push * .5;
+      if (e < .7) f.tt = Math.min(f.tt, .2);
+    }
+  }
+  // ---------- ornaments ----------
+  ornPos(d, x, y, z) { const p = this.placeOf(d), k = d.k; return { x: p.x + (d.item.place.flip ? -x : x) * k, y: y * k, z: p.z - z * k }; }
+  // a swipe with the Current toy: pushes everything sideways
+  push(v) {
+    this.flow = lerp(this.flow, clamp(v, -950, 950), .35);
+    if (Math.abs(this.flow) > 380) for (const f of this.fish) if (!f.action && !f.petting && Math.random() < .12) { f.task = null; this.act(f, 'tumble', { dir: Math.sign(this.flow), dur: rand(1.3, 2.1) }); }
+  }
+  updExtras(dt) {
+    for (const d of this.decor) if (d.item.orn) tickOrnament(this, d, dt);
+    this.night += clamp((this.nightOn ? 1 : 0) - this.night, -dt * .7, dt * .7);
+    if (!this.laser.on) this.laser.heat = Math.max(0, this.laser.heat - dt);
+    const w = this.flow; this.flow *= Math.max(0, 1 - 1.1 * dt); if (Math.abs(this.flow) < 2) this.flow = 0;
+    this.lean += (w * .22 - this.lean) * Math.min(1, dt * 2.5);
+    if (Math.abs(w) > 150) {
+      for (const k of this.food) k.x = clamp(k.x + w * .6 * dt, -this.TW / 2 + 10, this.TW / 2 - 10);
+      for (const q of this.playB) q.x += w * .7 * dt;
+      if (this.ball && !this.ball.held) this.ball.vx += w * .9 * dt;
+      if (Math.random() < Math.abs(w) / 900 * dt * 40) this.bubbles.push({ x: -Math.sign(w) * this.TW * .5 + rand(0, .7) * this.TW * Math.sign(w), y: rand(.1, .95) * this.TH, z: rand(.05, .9) * this.TD, r: rand(2, 6), vx: w, vy: rand(20, 60), ph: rand(0, TAU) });
+    }
+    for (const e of this.embers) { e.vy -= 190 * dt; e.vx *= 1 - .8 * dt; e.vz *= 1 - .8 * dt; e.x += (e.vx + w * .5) * dt; e.y += e.vy * dt; e.z = clamp(e.z + e.vz * dt, 10, this.TD - 10); e.life -= dt; if (e.y < 6) { e.y = 6; e.vy = 0; } }
+    this.embers = this.embers.filter(e => e.life > 0 && e.y < this.TH);
+  }
+  laserAt(sx, sy) {
+    const L = this.laser; let z = this.TD * .4, fy = this.P(0, 0, z)[1];
+    if (sy > fy) { const q = this.floorAt(sx, sy); L.x = q.x; L.y = 8; L.z = q.z; }
+    else { const s = this.F / (z + this.cd); L.x = clamp(this.camX + (sx - this.cx) / s, -this.TW / 2 + 30, this.TW / 2 - 30); L.y = clamp(this.camY + (this.vy - sy) / s, 8, this.TH - 40); L.z = z; }
+    L.heat = .9;
+  }
+  drawLaser(g) {
+    const L = this.laser; if (L.heat <= 0) return;
+    const [x, y, s] = this.P(L.x, L.y, L.z), r = (13 + Math.sin(this.t * 30) * 1.5) * s, a = Math.min(1, L.heat * 2), gr = g.createRadialGradient(x, y, 0, x, y, r * 3.2);
+    gr.addColorStop(0, `rgba(255,255,255,${a})`); gr.addColorStop(.16, `rgba(255,90,90,${a})`); gr.addColorStop(.4, `rgba(255,30,50,${a * .45})`); gr.addColorStop(1, 'rgba(255,0,40,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(x, y, r * 3.2, 0, TAU); g.fill();
+  }
+
   // ---------- toys ----------
   setToy(id, on) {
     if (id === 'hoop') { this.hoop.on = on; this.hoop.cd = 1.5; return; }
     this.toys[id] = on;
+    if (id === 'night') { this.nightOn = on; return; }
+    if (id === 'laser' && !on) { this.laser.on = false; this.laser.heat = 0; }
     if (id === 'ball') this.ball = on ? { x: 0, y: this.TH - 20, z: this.TD * .3, vx: 0, vy: 0, vz: 0, r: 46, rot: 0, rally: 0, calm: 0 } : null;
     if (id === 'wand' && !on) this.playB.length = 0;
     if (id === 'pearl' && !on) { this.chest.pearl = null; this.chest.want = 0; this.chest.open = 0; }
@@ -520,6 +592,7 @@ export class Tank {
     for (const f of this.fish) list.push({ z: f.z + (f.action && f.action.type === 'boop' ? ACTIONS.boop.mods(f, f.action.p).dz : 0), f: () => this.drawFish(f) });
     for (const k of this.food) list.push({ z: k.z, f: () => this.drawFood(k) });
     for (const b of this.bubbles) list.push({ z: b.z, f: () => this.drawBubble(b) });
+    for (const e of this.embers) list.push({ z: e.z, f: () => { const [x, y, s] = this.P(e.x, e.y, e.z); g.beginPath(); g.arc(x, y, e.r * s, 0, TAU); g.fillStyle = '#ff9a40'; g.fill(); } });
     for (const d of this.drops) list.push({ z: d.z, f: () => this.drawDrop(d) });
     for (const q of this.playB) list.push({ z: q.z, f: () => this.drawBubble(q) });
     if (this.ball) list.push({ z: this.ball.z, f: () => this.drawBall2D() });
@@ -538,6 +611,13 @@ export class Tank {
     }
     g.restore();
 
+    // night: dim everything, then add the Glow strokes back on top
+    if (this.night > .01) {
+      g.save(); g.globalCompositeOperation = 'multiply'; g.fillStyle = `rgba(22,34,84,${.82 * this.night})`; g.fillRect(0, 0, W, H);
+      g.globalCompositeOperation = 'lighter'; g.globalAlpha = this.night;
+      for (const e of [...this.fish, ...this.decor]) if (e.img.glow && e.sc) { const c = e.sc, fl = e.L ? Math.cos(e.yaw) < 0 : e.item.place.flip; g.save(); g.translate(c.x, c.y); if (fl) g.scale(-1, 1); g.drawImage(e.img.glow, -c.w / 2, -c.h / 2, c.w, c.h); g.restore(); }
+      g.restore();
+    }
     // ripples on the surface
     for (const e of this.fx) if (e.type === 'ripple') {
       const p = e.t / e.life, [sx, sy, s] = this.P(e.x, TH, e.z);
@@ -555,6 +635,7 @@ export class Tank {
     const vg = g.createRadialGradient(W / 2, H * .55, Math.min(W, H) * .4, W / 2, H * .55, Math.max(W, H) * .8);
     vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,8,14,.45)'); g.fillStyle = vg; g.fillRect(0, 0, W, H);
 
+    this.drawLaser(g);
     // screen-space fx
     for (const e of this.fx) {
       const p = e.t / e.life;
@@ -567,7 +648,7 @@ export class Tank {
   drawKelp(k) {
     const g = this.ctx, t = this.t, pts = [];
     for (let i = 0; i <= k.n; i++) {
-      const u = i / k.n, sway = Math.sin(t * .9 + k.ph + u * 2.2) * 30 * Math.pow(u, 1.3);
+      const u = i / k.n, sway = Math.sin(t * .9 + k.ph + u * 2.2) * 30 * Math.pow(u, 1.3) + this.lean * u * u;
       pts.push([...this.P(k.x + sway, k.h * u, k.z), u]);
     }
     const f = this.fog(k.z);
@@ -627,6 +708,12 @@ export class Tank {
   placeOf(d) {
     const p = d.item.place || (d.item.place = { x: rand(-.4, .4), z: rand(.3, .9), s: 1, flip: false });
     const sz = (d.item.size || 1) * (p.s || 1), a = d.img.height / d.img.width;
+    if (d.item.orn) {
+      const D = ORN[d.item.orn], h = D.h * sz * clamp(this.TW / 1050, .52, 1), w = h / a; // narrow tank: everything shrinks together
+      d.w = w; d.h = h; d.k = h / D.h;
+      const hx = Math.max(0, this.TW / 2 - w / 2 - 8), dep = D.dep * d.k / 2, z0 = dep + 12;
+      return { x: clamp(p.x * this.TW, -hx, hx), z: clamp(p.z * this.TD, z0, Math.max(z0, this.TD - dep - 10 - (D.back || 0) * d.k)) };
+    }
     let h = this.TH * .3 * sz, w = h / a;
     if (w > this.TW * .32 * sz) { w = this.TW * .32 * sz; h = w * a; }
     d.w = w; d.h = h;
@@ -646,7 +733,7 @@ export class Tank {
     }, w * .15, 0);
     const g = this.ctx, T = Math.min(d.w, d.h) * .06;
     const far = this.P(p.x, d.h / 2, p.z + T), near = this.P(p.x, d.h / 2, p.z - T);
-    this.slab(far, near, () => { if (d.item.place.flip) g.scale(-1, 1); });
+    this.slab(far, near, () => { if (d.o && d.o.rock) g.rotate(d.o.rock); if (d.item.place.flip) g.scale(-1, 1); });
     d.sc = { x: sx, y: sy - h / 2, w, h };
     if (this.decorate && this.sel === d) {
       g.save(); g.setLineDash([8, 6]); g.strokeStyle = '#5fd6e4'; g.lineWidth = 2;
@@ -735,8 +822,8 @@ export class Tank {
     }
     return best;
   }
-  hitDecor(x, y) {
-    const list = [...this.decor].sort((a, b) => this.placeOf(a).z - this.placeOf(b).z);
+  hitDecor(x, y, orn = false) {
+    const list = this.decor.filter(d => !orn || d.item.orn).sort((a, b) => this.placeOf(a).z - this.placeOf(b).z);
     for (const d of list) { const c = d.sc; if (c && Math.abs(x - c.x) < c.w / 2 + 8 && Math.abs(y - c.y) < c.h / 2 + 8) return d; }
     return null;
   }
@@ -749,6 +836,13 @@ export class Tank {
     const c = this.c;
     let pr = null;
     const pt = e => { const r = c.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+    // what dragging in open water does depends on the toy in hand
+    const waterDrag = (id, p, now) => {
+      if (this.toys.wand) { this.wandAt(p.x, p.y); return { mode: 'wand', id, last: now }; }
+      if (this.toys.laser) { this.laser.on = true; this.laserAt(p.x, p.y); return { mode: 'laser', id }; }
+      if (this.toys.current) return { mode: 'current', id, lx: p.x, last: now };
+      return { mode: 'pan', id, x0: p.x, cam: this.camX };
+    };
     c.addEventListener('pointerdown', e => {
       if (pr) return;
       try { c.setPointerCapture(e.pointerId); } catch {}
@@ -772,15 +866,18 @@ export class Tank {
       }
       if (this.hitChest(p.x, p.y)) { this.openChest(); return; }
       const sy0 = this.P(0, this.TH, 0)[1];
-      const f = this.hitFish(p.x, p.y);
+      const f = this.hitFish(p.x, p.y), o = this.hitDecor(p.x, p.y, true);
+      if (o && (!f || f.z > this.placeOf(o).z)) { pr = { mode: 'orn', d: o, id: e.pointerId, x0: p.x, y0: p.y }; return; }
       if (f) { pr = { mode: 'fish', f, id: e.pointerId, x0: p.x, y0: p.y, t0: now, pet: false, acc: 0, lx: p.x, ly: p.y }; return; }
       if (p.y < sy0) { this.feedAt(p.x); return; }
-      if (this.toys.wand) { this.wandAt(p.x, p.y); pr = { mode: 'wand', id: e.pointerId, last: now }; return; }
-      pr = { mode: 'pan', id: e.pointerId, x0: p.x, cam: this.camX };
+      pr = waterDrag(e.pointerId, p, now);
     });
     c.addEventListener('pointermove', e => {
       if (!pr || e.pointerId !== pr.id) return;
       const p = pt(e);
+      if (pr.mode === 'orn') { if (Math.hypot(p.x - pr.x0, p.y - pr.y0) > 10) pr = waterDrag(pr.id, p, performance.now()); return; }
+      if (pr.mode === 'laser') { this.laserAt(p.x, p.y); return; }
+      if (pr.mode === 'current') { const n = performance.now(), dt = (n - pr.last) / 1000; if (dt > .012) { this.push((p.x - pr.lx) / this.s0 / dt * .6); pr.lx = p.x; pr.last = n; } return; }
       if (pr.mode === 'wand') { const n = performance.now(); if (n - pr.last > 70) { pr.last = n; this.wandAt(p.x, p.y); } return; }
       if (pr.mode === 'ball') {
         const b = this.ball; if (!b) return;
@@ -826,6 +923,8 @@ export class Tank {
         if (pr.pet) { f.petting = false; f.lean = 0; if (!f.action) this.act(f, 'content'); this.heartAt(f); }
         else if (performance.now() - pr.t0 < 500) this.doMove(f);
       }
+      if (pr.mode === 'orn' && e.type === 'pointerup') tapOrnament(this, pr.d);
+      if (pr.mode === 'laser') this.laser.on = false;
       if (pr.mode === 'ball' && this.ball) { this.ball.held = false; if (pr.moved) this.ball.rally = 0; else if (e.type === 'pointerup') this.tossBall(); }
       if (pr.mode === 'hoop') {
         if (pr.moved) this.hooks.onHoopMoved && this.hooks.onHoopMoved(this.hoopFrac.x, this.hoopFrac.z);

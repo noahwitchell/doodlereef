@@ -33,6 +33,20 @@ export function bledTexture(img) {
   return tex;
 }
 
+// Glow strokes only: `map` lights them up in place (same layout as bledTexture), `halo` is a soft blur around them
+export function glowTextures(img, glow) {
+  const k = Math.min(1, 512 / Math.max(img.width, img.height)), w = Math.max(4, Math.round(img.width * k)), h = Math.max(4, Math.round(img.height * k)), pad = 16;
+  const cv = (W, H) => { const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, W, H); return [c, g]; };
+  const tex = c => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; };
+  const [a, g] = cv(w + pad * 2, h + pad * 2); g.drawImage(glow, pad, pad, w, h);
+  const map = tex(a); map.repeat.set(w / a.width, h / a.height); map.offset.set(pad / a.width, pad / a.height);
+  // blur by stacking offset copies (Safari has no canvas blur filter); margin = a quarter of the drawing's width
+  const s = 128 / img.width, hw = 128, hh = Math.max(2, img.height * s), m = 32, [b, q] = cv(hw + m * 2, Math.ceil(hh + m * 2));
+  q.globalCompositeOperation = 'lighter';
+  for (let r = 2; r <= 26; r += 4) for (let i = 0; i < 14; i++) { const t = i / 14 * 6.283 + r; q.globalAlpha = .07 * (1 - r / 30); q.drawImage(glow, m + Math.cos(t) * r, m + Math.sin(t) * r, hw, hh); }
+  return { map, halo: tex(b), hw: b.width / hw, hh: b.height / hw };
+}
+
 // ---------- outline tracing (marching squares with interpolation) ----------
 function field(img) {
   const k = GRID / Math.max(img.width, img.height);

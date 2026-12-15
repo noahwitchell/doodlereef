@@ -66,3 +66,15 @@ smooth, soft, painterly look on purpose.
   drops it in .25 steps to 1x if frames stay over 22 ms. Shadows (1024) and mirror refresh on alternate frames.
   Overlay canvas only redraws when something is on it; vignette is CSS. Path brushes repaint once per screen frame.
 - Beach ball: drag to carry/throw (`b.held`), tap tosses it.
+
+## Ornaments, challenges, night (v0.8)
+- Ready-made ornaments = items with `kind:'decor', orn:'<id>'` (one of each). `js/ornaments.js` = list + behavior
+  (tick/tap, fish tasks `orn`, moves `through`/`peek`/`ride`/`tumble`), shared by 2D and 3D. `js/ornmodels.js` = 3D models
+  in code, merged by material with vertex colors (3-7 draw calls each). Preview: `dev/models.html?id=ship`.
+  If a model's height/depth changes, update `h`/`dep` in ornaments.js. Sizes scale together on narrow tanks (`placeOf`).
+- Painting on one: `drawer.open(..., {orn:{im}})`; saved as `item.art` (+`item.glow`), projected from the front using the
+  `rest` attribute. `item.img` = re-rendered front picture (`pictureOf`), used by cards and the 2D view.
+- `js/challenges.js`: cards; progress in `settings.cards {n, done, cur}`; ornament N unlocks at `cards` finished.
+- Glow strokes are kept on their own layer in draw.js (`glo`), exported as `item.glow`, lit in Night Mode (emissive map +
+  additive halo). Drawings made before v0.8 have no glow layer, so they don't light up until glow is redrawn.
+- Drag toys (wand, laser, current) are exclusive (`DRAG_TOYS`). `tank.flow` pushes things, `tank.lean` bends plants.

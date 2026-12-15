@@ -1,0 +1,18 @@
+<!doctype html><meta charset="utf-8"><title>Ornament models</title>
+<style>body{margin:0;background:#2a7590;display:grid;grid-template-columns:repeat(4,1fr);gap:4px;font:12px system-ui;color:#fff}img{width:100%}</style>
+<script type="module">
+const v = '?v=' + Date.now(), M = await import('../js/ornmodels.js' + v), T = await import('../js/vendor/three.module.js');
+const R = new T.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); R.toneMapping = T.NeutralToneMapping; R.setSize(560, 420); window.out = {};
+const only = new URLSearchParams(location.search).get('id');
+for (const id of only ? [only] : ['diver', 'filter', 'castle', 'chest', 'clam', 'ship', 'volcano']) {
+  const t0 = performance.now(), o = M.buildOrnament(id), b = o.box; let tri = 0, n = 0; o.group.traverse(m => { if (m.isMesh) { n++; tri += m.geometry.attributes.position.count / 3; } });
+  out[id] = { box: [b.x, b.y, b.z, b.w].map(Math.round), dep: Math.round(o.depth), tri, meshes: n, ms: Math.round(performance.now() - t0) };
+  for (const a of only ? [-.5, 0, .5, 2.6] : [.5]) {
+    const open = +(id === 'chest' || id === 'clam'); o.pose({ t: 1, open, wave: +(id === 'diver') }); o.u.uGlow.value = .7;
+    const S = new T.Scene(); S.add(o.group, new T.HemisphereLight(0xb8f0ff, 0xc8ae84, 1.25)); const l = new T.DirectionalLight(0xfff1dc, 2.4); l.position.set(-300, 900, 700); S.add(l);
+    const c = new T.PerspectiveCamera(24, 4 / 3, 10, 5000), h = Math.max(b.w, b.z * .8); c.position.set(Math.sin(a) * h * 2.8, h * .95, Math.cos(a) * h * 2.8); c.lookAt(b.x + b.z / 2, h * .44, 0); R.render(S, c);
+    const i = new Image(); i.src = R.domElement.toDataURL(); document.body.append(i);
+  }
+}
+document.title = 'ready';
+</script>
