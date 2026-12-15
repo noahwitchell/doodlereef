@@ -51,13 +51,16 @@ smooth, soft, painterly look on purpose.
   (share sheet on iPad) and restores from file/snapshot by adding missing items only. `navigator.storage.persist()`.
 - Hoop: drag it along the surface (tap still sends a fish); spot saved in `settings.hoopPos`.
 
-## Water + glass v0.6 (3D view only)
-- `js/water.js` `Water`: GPU ripple sim (256x128 half-float ping-pong) -> `field` (height + slopes, ripples plus `AMBIENT`
-  waves) -> `caus` (refracted light grid; brightness = cell squeeze). Surface, glass waterline, front lip and caustics
-  all read the same field, so they always agree. Push on it with `drop(x, z, radius, push)`; any `ripple` fx does this.
-- Underside of the surface = `mirror`, a half-size render of the tank from above (total internal reflection), bent by
-  the wave slopes. Every other frame only when frames average over 24 ms.
-- `glass()` refracts the view into `img/room.jpg` (Snell, water absorption, side panes mirror at steep angles).
-- `lightUp(mat)` makes any MeshStandardMaterial catch the caustics in direct light, so shadows stay shadows.
+## Water + glass v0.7 (3D view only)
+- Noah does NOT want simulated/interactive water or real caustics (v0.6 had them, removed): it should just look nice.
+  Glass must read as solid tank walls with clear edges; the room is only a faint, blurry hint in it.
+- `js/water.js`: waves are a few sines in the shader (`WAVES`). Underside of the surface = `mirror`, a small render of
+  the tank from above, bent by the wave slopes. `glass()` = blue wall gradient + faint refracted `img/room.jpg` + seams.
+- Sand light = two drifting copies of the voronoi `causTex`.
 - Room source: `~/Claude/DoodleReef_Art/room.py` (Blender, real depth of field) -> copy `Room_Blurred.jpg` to `img/room.jpg`.
-- Tapping or dragging on the surface itself makes ripples; above it still feeds.
+
+## Speed
+- Tank update + draw are skipped while its canvas is hidden (drawing screen). 3D resolution capped at 1.5x; `watchSpeed`
+  drops it in .25 steps to 1x if frames stay over 22 ms. Shadows (1024) and mirror refresh on alternate frames.
+  Overlay canvas only redraws when something is on it; vignette is CSS. Path brushes repaint once per screen frame.
+- Beach ball: drag to carry/throw (`b.held`), tap tosses it.

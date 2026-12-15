@@ -29,7 +29,7 @@ export class Tank3D extends Tank {
     this.camera = new THREE.PerspectiveCamera(40, 1, 20, 9000);
     // 2D overlay for hearts, sparkles, ripples and the decorate selection box
     const ov = this.ov = document.createElement('canvas');
-    ov.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
+    ov.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;background:radial-gradient(ellipse at 50% 55%, transparent 45%, rgba(0,8,14,.4) 100%)';
     this.c.after(ov);
     this.ctx = ov.getContext('2d');
     this.objs = new Map();       // fish/decor entity -> { group, mesh, base, nrm }
@@ -49,6 +49,20 @@ export class Tank3D extends Tank {
       g.fillStyle = '#e0c89a'; g.fillRect(0, 0, w, h);
       for (let i = 0; i < 9000; i++) { const l = 60 + Math.random() * 30; g.fillStyle = `hsla(${36 + Math.random() * 10},${30 + Math.random() * 30}%,${l}%,.5)`; g.fillRect(Math.random() * w, Math.random() * h, 1.5, 1.5); }
     }, { repeat: true });
+    // caustics: bright voronoi edges, tileable
+    this.causTex = canvasTex(256, 256, (g, w, h) => {
+      const pts = Array.from({ length: 22 }, () => [Math.random() * w, Math.random() * h]);
+      const img = g.createImageData(w, h);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        let d1 = 1e9, d2 = 1e9;
+        for (const [px, py] of pts) for (const ox of [-w, 0, w]) for (const oy of [-h, 0, h]) {
+          const d = Math.hypot(x - px - ox, y - py - oy); if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
+        }
+        const e = Math.max(0, 1 - (d2 - d1) / 7), v = Math.pow(e, 2.2) * 255;
+        const i = (y * w + x) * 4; img.data[i] = img.data[i + 1] = img.data[i + 2] = v; img.data[i + 3] = 255;
+      }
+      g.putImageData(img, 0, 0);
+    }, { repeat: true, srgb: false });
     this.rayTex = canvasTex(64, 256, (g, w, h) => {
       const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(255,255,255,.9)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
       g.fillStyle = gr; g.fillRect(0, 0, w, h);
@@ -60,7 +74,7 @@ export class Tank3D extends Tank {
     // lights: soft sky from the surface, a warm key from above-front casting shadows, a cool rim from behind
     this.hemi = new THREE.HemisphereLight(0xb8f0ff, 0xc8ae84, 1.25); S.add(this.hemi);
     const key = this.key = new THREE.DirectionalLight(0xfff1dc, 2.4);
-    key.castShadow = true; key.shadow.mapSize.set(2048, 2048); key.shadow.bias = -.0004; key.shadow.normalBias = 1.5; key.shadow.radius = 3;
+    key.castShadow = true; key.shadow.mapSize.set(1024, 1024); key.shadow.bias = -.0004; key.shadow.normalBias = 1.5; key.shadow.radius = 3;
     S.add(key, key.target);
     const rim = this.rim = new THREE.DirectionalLight(0x8fdcff, 1.1); S.add(rim, rim.target);
 
@@ -107,7 +121,6 @@ export class Tank3D extends Tank {
     C.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
     this.pearlMesh = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 20), new THREE.MeshStandardMaterial({ color: 0xfff6fb, roughness: .12, metalness: .2, emissive: 0xffe0f0, emissiveIntensity: .35 }));
     this.pearlMesh.castShadow = true;
-    for (const m of [woodM, gold, this.ballMesh.material, this.foodMesh.material]) this.water.lightUp(m);
     C.visible = false; this.pearlMesh.visible = false; S.add(C, this.pearlMesh);
   }
 
@@ -137,17 +150,23 @@ export class Tank3D extends Tank {
       side.rotation.y = -sx * Math.PI / 2; side.position.set(sx * TW / 2, HH / 2 - 20, -TD / 2); G.add(side);
     }
     // polished top edges of the glass
-    const rimM = new THREE.MeshStandardMaterial({ color: 0x8fc9c4, roughness: .18, roughnessMap: this.roughTex, emissive: 0x2a5c5c, emissiveIntensity: .5 });
+    const rimM = new THREE.MeshStandardMaterial({ color: 0xa8dcd8, roughness: .18, roughnessMap: this.roughTex, emissive: 0x4c9090, emissiveIntensity: .6 });
     const edge = (w, d, x, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, 9, d), rimM); m.position.set(x, HH, z); G.add(m); };
     edge(TW + 18, 9, 0, -TD - 4); for (const sx of [-1, 1]) edge(9, TD, sx * (TW / 2 + 4), -TD / 2);
     // the room itself, seen directly over the top of the tank
-    this.roomMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0xb4b4b4, fog: false }));
+    this.roomMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0x46505a, fog: false }));
     this.roomMesh.material.map = this.water.u.uRoom.value; G.add(this.roomMesh);
-    // the water surface: real waves, mirrored tank underneath
-    this.surfMesh = new THREE.Mesh(new THREE.PlaneGeometry(TW, TD, 160, 80), this.water.surface());
+    // the water surface: gentle waves, mirrored tank underneath
+    this.surfMesh = new THREE.Mesh(new THREE.PlaneGeometry(TW, TD, 64, 32), this.water.surface());
     this.surfMesh.rotation.x = -Math.PI / 2; this.surfMesh.position.set(0, TH, -TD / 2); this.surfMesh.frustumCulled = false; this.surfMesh.renderOrder = 1; G.add(this.surfMesh);
-    this.lipMesh = new THREE.Mesh(new THREE.PlaneGeometry(TW * 1.1, 9, 200, 1), this.water.lip());
+    this.lipMesh = new THREE.Mesh(new THREE.PlaneGeometry(TW * 1.1, 9, 100, 1), this.water.lip());
     this.lipMesh.position.set(0, TH, 1); this.lipMesh.frustumCulled = false; this.lipMesh.renderOrder = 2; G.add(this.lipMesh);
+    // caustics dancing on the sand: two layers drifting apart
+    this.caus = [0, 1].map(i => {
+      const t = this.causTex.clone(); t.needsUpdate = true; t.repeat.set(TW / (420 + i * 130), TD / (420 + i * 130));
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(TW, TD), new THREE.MeshBasicMaterial({ map: t, color: 0x6fb9c8, transparent: true, opacity: .32, blending: THREE.AdditiveBlending, depthWrite: false }));
+      m.rotation.x = -Math.PI / 2; m.position.set(0, 1 + i, -TD / 2); G.add(m); return m;
+    });
     // light rays from the surface
     this.rays = this.env.rays.map(r => {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(r.w * 1.6, TH * 1.1), new THREE.MeshBasicMaterial({ map: this.rayTex, color: 0xc8f4ff, transparent: true, opacity: .08, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
@@ -180,9 +199,7 @@ export class Tank3D extends Tank {
     }
     // lights follow the tank size
     this.key.position.set(-TW * .25, TH * 2.2, 700); this.key.target.position.set(0, 0, -TD / 2);
-    this.water.u.uSun.value.copy(this.key.target.position).sub(this.key.position).normalize();
     this.placeRoom();
-    G.traverse(o => { if (o.isMesh && o.material.isMeshStandardMaterial && o.material !== rimM) this.water.lightUp(o.material); });
     const sc = this.key.shadow.camera, ext = Math.max(TW, TD) * .75;
     sc.left = -ext; sc.right = ext; sc.top = ext; sc.bottom = -ext; sc.near = 100; sc.far = 6000; sc.updateProjectionMatrix();
     this.rim.position.set(TW * .2, TH * 1.2, -TD * 2.5); this.rim.target.position.set(0, TH * .4, -TD / 2);
@@ -192,6 +209,7 @@ export class Tank3D extends Tank {
   resize() {
     super.resize();
     if (!this.renderer) return;
+    this.dpr = Math.min(this.dpr, this.maxDpr ||= 1.5); // sharp enough on a tablet, about half the pixels of 2x
     this.renderer.setPixelRatio(this.dpr);
     this.renderer.setSize(this.W, this.H, false);
     this.ov.width = Math.round(this.W * this.dpr); this.ov.height = Math.round(this.H * this.dpr);
@@ -200,7 +218,7 @@ export class Tank3D extends Tank {
     this.camera.aspect = this.W / this.H;
     this.camera.setViewOffset(this.W, this.H, 0, this.H / 2 - this.vy, this.W, this.H);
     this.camera.updateProjectionMatrix();
-    this.water.mirror.setSize(Math.max(2, Math.round(this.W * this.dpr * .5)), Math.max(2, Math.round(this.H * this.dpr * .5)));
+    this.water.mirror.setSize(Math.max(2, Math.round(this.W * .6)), Math.max(2, Math.round(this.H * .6)));
     this.placeRoom();
   }
   // size the room backdrop so it always covers the view, whatever the screen shape
@@ -210,15 +228,6 @@ export class Tank3D extends Tank {
     const h = Math.max(vh, vw / 1.6), w = h * 1.6, cy = this.camY + (this.vy - this.H / 2) * k;
     this.roomMesh.position.set(0, cy, z); this.roomMesh.scale.set(w, h, 1);
     this.water.u.uRoomZ.value = z; this.water.u.uRoomBox.value.set(0, cy, w, h);
-  }
-  // splashes, taps, food and the ball all push on the real surface
-  syncWater() {
-    const w = this.water, dt = Math.min(.05, Math.max(0, this.t - (this.lastT ?? this.t))); this.lastT = this.t;
-    for (const e of this.fx) if (e.type === 'ripple' && !e.hit) { e.hit = true; w.drop(e.x, e.z, 34 + e.life * 22, 7 + e.life * 9); }
-    const b = this.ball;
-    if (b && b.y < this.TH + b.r * .6 && Math.hypot(b.vx, b.vy) > 14) w.drop(b.x, b.z, b.r, Math.min(1.6, Math.hypot(b.vx, b.vy) * .006));
-    for (const f of this.fish) { const near = 1 - (this.TH - f.y - f.H * .5) / 110; if (near > 0 && f.y < this.TH) w.drop(f.x, f.z, f.L * .3, near * Math.min(.5, Math.hypot(f.vx, f.vz) * .004)); }
-    w.update(this.t, dt);
   }
 
   // ---------- creatures ----------
@@ -238,7 +247,7 @@ export class Tank3D extends Tank {
     if (o && o.shape === shape) return o;
     if (o) this.scene.remove(o.group);
     const geo = shape.geo.clone();
-    const mat = this.water.lightUp(new THREE.MeshStandardMaterial({ map: shape.tex, roughness: .58, roughnessMap: this.roughTex, metalness: 0 }));
+    const mat = new THREE.MeshStandardMaterial({ map: shape.tex, roughness: .58, roughnessMap: this.roughTex, metalness: 0 });
     const mesh = new THREE.Mesh(geo, mat); mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false;
     const group = new THREE.Group(); group.rotation.order = 'YZX'; group.add(mesh); this.scene.add(group);
     o = { group, mesh, shape, base: Float32Array.from(geo.attributes.position.array), nrm: Float32Array.from(geo.attributes.normal.array) };
@@ -361,16 +370,20 @@ export class Tank3D extends Tank {
     if (this.kelp) for (const { m, k, base } of this.kelp) {
       const P = m.geometry.attributes.position.array;
       for (let i = 0; i < P.length; i += 3) { const u = Math.max(0, base[i + 1] / k.h); P[i] = base[i] + Math.sin(t * .9 + k.ph + u * 2.2) * 30 * Math.pow(u, 1.3); P[i + 2] = Math.cos(t * .7 + k.ph + u * 1.7) * 12 * u; }
-      m.geometry.attributes.position.needsUpdate = true; m.geometry.computeVertexNormals();
+      m.geometry.attributes.position.needsUpdate = true; if (this.odd) m.geometry.computeVertexNormals();
+    }
+    if (this.caus) {
+      this.caus[0].material.map.offset.set(t * .012, t * .007);
+      this.caus[1].material.map.offset.set(-t * .009, t * .011);
     }
     if (this.rays) for (const { m, r } of this.rays) m.material.opacity = (Math.sin(t * .4 + r.ph) * .5 + .5) * .07 + .025;
     this.syncCreatures();
     this.syncParticles();
-    this.syncWater();
-    // skip every other mirror frame if the device is struggling
-    const now = performance.now(); this.ms = (this.ms ?? 16) * .95 + Math.min(80, now - (this.lastN ?? now)) * .05; this.lastN = now; this.odd = !this.odd;
-    this.renderer.shadowMap.needsUpdate = true;
-    if (this.ms < 24 || this.odd) {
+    this.water.u.uTime.value = t;
+    this.watchSpeed();
+    // shadows and reflections take turns, each refreshed every other frame
+    this.odd = !this.odd; this.renderer.shadowMap.needsUpdate = this.odd;
+    if (!this.odd) {
       this.camera.updateMatrixWorld();
       const hide = [this.surfMesh, this.lipMesh, this.roomMesh, this.hoopGroup, this.ballMesh, this.dropMesh, ...this.rays.map(r => r.m)];
       for (const f of this.fish) if (f.y > this.TH - f.H * .3) { const o = this.objs.get(f); if (o) hide.push(o.group); }
@@ -382,17 +395,27 @@ export class Tank3D extends Tank {
     this.drawOverlay();
   }
 
+  // running slow for a couple of seconds? drop the resolution one notch
+  watchSpeed() {
+    const now = performance.now(), d = now - (this.lastN ?? now); this.lastN = now;
+    if (d <= 0 || d > 120 || document.hidden) return; // paused or in the background: not a real frame time
+    this.ms = (this.ms ?? 16) * .98 + d * .02; this.slow = this.ms > 22 ? (this.slow || 0) + 1 : 0;
+    if (this.slow > 100 && this.maxDpr > 1) { this.maxDpr -= .25; this.slow = 0; this.ms = 16; this.resize(); }
+  }
+
   drawOverlay() {
-    const g = this.ctx, W = this.W, H = this.H;
+    const g = this.ctx, busy = this.fx.length > 0 || (this.decorate && this.sel);
+    if (!busy && !this.ovDirty) return; // nothing to draw or erase
+    this.ovDirty = busy;
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    g.clearRect(0, 0, W, H);
-    // soft vignette
-    const vg = g.createRadialGradient(W / 2, H * .55, Math.min(W, H) * .4, W / 2, H * .55, Math.max(W, H) * .8);
-    vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,8,14,.4)'); g.fillStyle = vg; g.fillRect(0, 0, W, H);
+    g.clearRect(0, 0, this.W, this.H);
     for (const e of this.fx) {
       const p = e.t / e.life;
-      if (e.type === 'ripple') continue;
-      if (e.type === 'heart') { g.globalAlpha = 1 - p * p; heart(g, e.x, e.y, e.s * (.7 + p * .5)); g.fillStyle = '#ff6b9a'; g.fill(); g.globalAlpha = 1; }
+      if (e.type === 'ripple') {
+        const [sx, sy, s] = this.P(e.x, this.TH, e.z);
+        g.beginPath(); g.ellipse(sx, sy, (20 + p * 120) * s, (5 + p * 26) * s, 0, 0, TAU);
+        g.strokeStyle = `rgba(230,250,255,${.5 * (1 - p)})`; g.lineWidth = 2; g.stroke();
+      } else if (e.type === 'heart') { g.globalAlpha = 1 - p * p; heart(g, e.x, e.y, e.s * (.7 + p * .5)); g.fillStyle = '#ff6b9a'; g.fill(); g.globalAlpha = 1; }
       else if (e.type === 'ring') { g.beginPath(); g.arc(e.x, e.y, e.r * (1 + p * 2), 0, TAU); g.strokeStyle = `rgba(255,255,255,${.8 * (1 - p)})`; g.lineWidth = 4 * (1 - p) + 1; g.stroke(); }
       else if (e.type === 'spark') { g.globalAlpha = 1 - p; star(g, e.x, e.y, e.s); g.fillStyle = '#fff6b0'; g.fill(); g.globalAlpha = 1; }
     }

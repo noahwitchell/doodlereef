@@ -452,6 +452,8 @@ export function createDrawer({ onDone, onCancel }) {
     g.restore();
   }
   function pathPreview() { lctx.clearRect(0, 0, W, H); if (st.tool === 'glow') return glowPaint(lctx, false); for (const S of strokes) (st.tool === 'tentacle' ? tentaclePaint : jellyPaint)(lctx, S); }
+  let pathDue = false;
+  function pathSoon() { if (pathDue) return; pathDue = true; requestAnimationFrame(() => { pathDue = false; if (cur && strokes && PATH_TOOLS.has(st.tool)) pathPreview(); }); }
   function pathCommit() { lctx.clearRect(0, 0, W, H); if (st.tool === 'glow') return glowPaint(ctx, true); for (const S of strokes) (st.tool === 'tentacle' ? tentaclePaint : jellyPaint)(ctx, S); }
 
   // ---------- lasso ----------
@@ -500,7 +502,7 @@ export function createDrawer({ onDone, onCancel }) {
       const p = st.tool === 'fin' ? a.p * (1 - .88 * Math.pow(k, 1.4)) : a.p; // fin tapers to a point
       for (const S of strokes) { S.ps = p; addPt(S, { x: a.x + dx * k, y: a.y + dy * k, p }); }
     }
-    if (PATH_TOOLS.has(st.tool)) pathPreview();
+    if (PATH_TOOLS.has(st.tool)) pathSoon();
   }
 
   // ---------- pointer ----------
@@ -549,7 +551,7 @@ export function createDrawer({ onDone, onCancel }) {
     else live.style.filter = '';
     feed(smoothed(p));
     if (st.tool === 'lasso') return;
-    if (PATH_TOOLS.has(st.tool)) pathPreview();
+    if (PATH_TOOLS.has(st.tool)) pathSoon();
     cur.timer = setTimeout(toLine, HOLD_MS);
   });
   paint.addEventListener('pointermove', e => {
@@ -571,7 +573,7 @@ export function createDrawer({ onDone, onCancel }) {
     }
     if (st.tool === 'lasso') { lassoPreview(); return; }
     if (cur.line) { drawLine(cur.raw); return; }
-    if (PATH_TOOLS.has(st.tool)) pathPreview();
+    if (PATH_TOOLS.has(st.tool)) pathSoon();
     // restart the hold timer whenever the pointer really moves
     if (Math.hypot(cur.raw.x - cur.anchor.x, cur.raw.y - cur.anchor.y) > 6) {
       cur.anchor = cur.raw; clearTimeout(cur.timer); cur.timer = setTimeout(toLine, HOLD_MS);

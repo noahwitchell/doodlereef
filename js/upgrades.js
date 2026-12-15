@@ -1,7 +1,7 @@
 // Tank upgrades: drawing more creatures unlocks toys and new kinds of sea life.
 export const LADDER = [
   { at: 0, id: 'hoop', type: 'toy', name: 'Hoop', blurb: 'Fish leap through a hoop at the surface. Tap it to send one now.' },
-  { at: 3, id: 'ball', type: 'toy', name: 'Bouncy Ball', blurb: 'Your fish bop a beach ball around the surface. Tap the ball to toss it.' },
+  { at: 3, id: 'ball', type: 'toy', name: 'Bouncy Ball', blurb: 'Your fish bop a beach ball around the surface. Tap it to toss it, or drag and throw it.' },
   { at: 4, id: 'jelly', type: 'species', name: 'Jellyfish', blurb: 'Drifts and pulses. Draw the bell on top and tentacles hanging down.' },
   { at: 5, id: 'wand', type: 'toy', name: 'Bubble Wand', blurb: 'Drag through the water to blow bubbles. Your fish chase them and pop them.' },
   { at: 6, id: 'crab', type: 'species', name: 'Crab', blurb: 'Scuttles along the sand and snacks on food that reaches the floor.' },
