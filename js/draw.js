@@ -101,6 +101,9 @@ export function createDrawer({ onDone, onCancel }) {
     guide: 'fish', smooth: saved.smooth ?? 2, pressure: Object.assign({}, saved.pressure) };
   const saveBrush = () => localStorage.setItem(PKEY, JSON.stringify({ smooth: st.smooth, pressure: st.pressure }));
   const usePressure = () => st.pressure[st.tool] !== false; // on by default for every tool that supports it
+  const tip = Object.assign(document.createElement('div'), { id: 'lassoTip', className: 'lasso-tip', textContent: 'Change texture, color or size · tap the page to place' });
+  paper.appendChild(tip);
+  let held = null; // a finished lasso that isn't placed yet: { paths, key, tile }, still follows texture / color / size
   const BGS = ['bg-water', 'bg-dark', 'bg-light'];
 
   function fit() {
@@ -179,14 +182,15 @@ export function createDrawer({ onDone, onCancel }) {
     if (st.undo.length > 25) st.undo.shift();
     st.redo.length = 0; syncUndo();
   }
-  function syncUndo() { $('#undoBtn').disabled = !st.undo.length; $('#redoBtn').disabled = !st.redo.length; }
-  $('#undoBtn').onclick = () => { if (!st.undo.length) return; st.redo.push(ctx.getImageData(0, 0, W, H)); ctx.putImageData(st.undo.pop(), 0, 0); syncUndo(); };
+  function syncUndo() { $('#undoBtn').disabled = !st.undo.length && !held; $('#redoBtn').disabled = !st.redo.length; }
+  $('#undoBtn').onclick = () => { heldCommit(); if (!st.undo.length) return; st.redo.push(ctx.getImageData(0, 0, W, H)); ctx.putImageData(st.undo.pop(), 0, 0); syncUndo(); };
   $('#redoBtn').onclick = () => { if (!st.redo.length) return; st.undo.push(ctx.getImageData(0, 0, W, H)); ctx.putImageData(st.redo.pop(), 0, 0); syncUndo(); };
-  $('#clearBtn').onclick = () => { snap(); ctx.clearRect(0, 0, W, H); };
+  $('#clearBtn').onclick = () => { heldCommit(); snap(); ctx.clearRect(0, 0, W, H); };
 
   // ---------- toolbar ----------
   $('#tools').onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
+    heldCommit();
     st.tool = b.dataset.tool;
     for (const x of $('#tools').children) x.classList.toggle('on', x === b);
     syncTex(); syncBrushOpts();
@@ -223,7 +227,7 @@ export function createDrawer({ onDone, onCancel }) {
   }
   const sizeIn = $('#sizeIn'), dot = $('#sizeDot');
   function syncDot() { dot.style.setProperty('--d', Math.max(4, st.size * 40 / 90 + 3) + 'px'); dot.style.setProperty('--c', st.color); }
-  sizeIn.oninput = () => { st.size = +sizeIn.value; syncDot(); };
+  sizeIn.oninput = () => { st.size = +sizeIn.value; syncDot(); heldPreview(); };
 
   // textures row: always shown (steady layout), only active for Stamp and Lasso
   const texRow = $('#texRow');
@@ -231,7 +235,7 @@ export function createDrawer({ onDone, onCancel }) {
     const b = document.createElement('button'); b.className = 'tex'; b.dataset.tex = t.id; b.title = t.label;
     const c = document.createElement('canvas'); c.width = 64; c.height = 64; b.appendChild(c);
     const l = document.createElement('span'); l.textContent = t.label; b.appendChild(l);
-    b.onclick = () => { st.tex = t.id; syncTex(); };
+    b.onclick = () => { st.tex = t.id; syncTex(); heldPreview(); };
     texRow.appendChild(b);
   });
   function syncTex() {
@@ -256,7 +260,7 @@ export function createDrawer({ onDone, onCancel }) {
   const custom = document.createElement('label'); custom.className = 'sw custom';
   const ci = document.createElement('input'); ci.type = 'color'; ci.value = '#ff8a3c';
   ci.oninput = () => pick(ci.value, custom); custom.appendChild(ci); sw.appendChild(custom);
-  function pick(c, el) { st.color = c; for (const x of sw.children) x.classList.toggle('on', x === el); syncDot(); syncTex(); }
+  function pick(c, el) { st.color = c; for (const x of sw.children) x.classList.toggle('on', x === el); syncDot(); syncTex(); heldPreview(); }
   pick(st.color, sw.children[3]);
 
   // ---------- helpers ----------
@@ -466,16 +470,38 @@ export function createDrawer({ onDone, onCancel }) {
       lctx.setLineDash([10, 8]); lctx.lineWidth = 3; lctx.strokeStyle = 'rgba(255,255,255,.85)'; lctx.stroke(p); lctx.setLineDash([]);
     }
   }
-  function lassoCommit() {
+  // lifting keeps the shape live; it's placed by tapping the page, drawing again, switching tools, Undo or Done
+  function lassoHold() {
     lctx.clearRect(0, 0, W, H);
-    const t = TEX[st.tex];
-    for (const S of strokes) {
-      if (S.pts.length < 3) continue;
-      const p = lassoPath(S.pts);
-      ctx.save();
-      ctx.fillStyle = t.id === 'solid' ? st.color : ctx.createPattern(tile(t, st.size, st.color), 'repeat');
-      ctx.fill(p); ctx.restore();
+    const xs = strokes[0].pts.map(q => q.x), ys = strokes[0].pts.map(q => q.y);
+    if (xs.length < 3 || Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) < 12) return; // just a tap
+    held = { paths: strokes.map(S => lassoPath(S.pts)), key: '', tile: null };
+    st.redo.length = 0; syncUndo(); heldPreview();
+  }
+  function heldFill(g) {
+    const t = TEX[st.tex], key = [st.tex, st.size, st.color].join();
+    if (held.key !== key) { held.key = key; held.tile = t.id === 'solid' ? null : tile(t, st.size, st.color); } // keep the tile: some are random
+    g.save(); g.fillStyle = held.tile ? g.createPattern(held.tile, 'repeat') : st.color;
+    for (const p of held.paths) g.fill(p);
+    g.restore();
+  }
+  function heldPreview() {
+    tip.classList.toggle('show', !!held);
+    if (!held) return;
+    lctx.clearRect(0, 0, W, H); heldFill(lctx);
+    lctx.save(); lctx.lineWidth = 3;
+    for (const p of held.paths) {
+      lctx.setLineDash([]); lctx.strokeStyle = 'rgba(0,0,0,.45)'; lctx.stroke(p);
+      lctx.setLineDash([10, 8]); lctx.strokeStyle = 'rgba(255,255,255,.95)'; lctx.stroke(p);
     }
+    lctx.restore();
+  }
+  function heldCommit() {
+    if (!held) return null;
+    const h = held;
+    snap(); heldFill(ctx); lctx.clearRect(0, 0, W, H);
+    held = null; syncUndo(); heldPreview();
+    return h;
   }
 
   // ---------- straight line (hold still mid-stroke) ----------
@@ -523,8 +549,10 @@ export function createDrawer({ onDone, onCancel }) {
   function abortStroke() {
     if (!cur) return;
     clearTimeout(cur.timer);
-    if (st.undo.length) { ctx.putImageData(st.undo.pop(), 0, 0); syncUndo(); }
+    if (st.tool !== 'lasso' && st.undo.length) ctx.putImageData(st.undo.pop(), 0, 0);
     lctx.clearRect(0, 0, W, H); live.style.filter = '';
+    if (cur.prior) { ctx.putImageData(st.undo.pop(), 0, 0); held = cur.prior; heldPreview(); } // it was a pinch, not a tap: lasso stays live
+    syncUndo();
     cur = null; strokes = null;
   }
   function feed(p) {
@@ -543,9 +571,10 @@ export function createDrawer({ onDone, onCancel }) {
     if (cur) return;
     try { paint.setPointerCapture(e.pointerId); } catch {}
     const p = pos(e);
-    snap();
+    const prior = heldCommit();
+    if (st.tool !== 'lasso') snap(); // a lasso takes its undo step when it's placed
     if (st.tool === 'fill') { flood(p.x | 0, p.y | 0); if (st.mirror) flood(p.x | 0, (H - p.y) | 0); return; }
-    cur = { id: e.pointerId, pen: e.pointerType === 'pen', last: p, raw: p, anchor: p, firstP: p.p, line: null, timer: 0, sm: null };
+    cur = { id: e.pointerId, pen: e.pointerType === 'pen', last: p, raw: p, anchor: p, firstP: p.p, line: null, timer: 0, sm: null, prior };
     strokes = st.mirror ? [newStroke(ID), newStroke(MIR)] : [newStroke(ID)];
     if (st.tool === 'glow') { const blur = st.size * 1.4 * view.s * paint.getBoundingClientRect().width / W / Math.max(1, Math.abs(Math.cos(view.r)) + Math.abs(Math.sin(view.r))); live.style.filter = `drop-shadow(0 0 ${blur}px ${st.color}) drop-shadow(0 0 ${blur / 2}px ${st.color})`; }
     else live.style.filter = '';
@@ -582,6 +611,7 @@ export function createDrawer({ onDone, onCancel }) {
   const end = e => {
     if (e.pointerType === 'touch' && touches.has(e.pointerId)) {
       touches.delete(e.pointerId);
+      if (gest && gest.pan && held && Math.hypot(e.clientX - gest.x, e.clientY - gest.y) < 8) heldCommit(); // finger tap while using a Pencil
       if (gest) { if (!touches.size) gest = null; else if (touches.size === 1 && !gest.pan) gest = null; return; }
     }
     if (!cur || e.pointerId !== cur.id) return;
@@ -592,7 +622,7 @@ export function createDrawer({ onDone, onCancel }) {
       for (let i = 1; i <= n; i++) feed({ x: a.x + (b.x - a.x) * i / n, y: a.y + (b.y - a.y) * i / n, p: b.p });
     }
     const t = st.tool;
-    if (t === 'lasso') lassoCommit();
+    if (t === 'lasso') lassoHold();
     else if (t === 'marker') { ctx.save(); ctx.globalAlpha = .5; ctx.drawImage(live, 0, 0); ctx.restore(); lctx.clearRect(0, 0, W, H); }
     else if (PATH_TOOLS.has(t)) pathCommit();
     live.style.filter = '';
@@ -660,6 +690,7 @@ export function createDrawer({ onDone, onCancel }) {
   }
 
   $('#doneBtn').onclick = () => {
+    heldCommit();
     const url = exportPNG();
     if (!url) return onDone(null);
     onDone({ img: url, kind: st.kind, editing: st.editing });
@@ -669,6 +700,7 @@ export function createDrawer({ onDone, onCancel }) {
 
   return {
     open(kind = 'fish', existing = null, guideId = null) {
+      held = null; heldPreview();
       resetView(); setGuide(guideId || (existing && existing.species) || 'fish');
       st.editing = existing; st.undo.length = 0; st.redo.length = 0; syncUndo();
       ctx.clearRect(0, 0, W, H); lctx.clearRect(0, 0, W, H);

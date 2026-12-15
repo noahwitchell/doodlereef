@@ -44,6 +44,8 @@ smooth, soft, painterly look on purpose.
   (`PRESSURE_TOOLS`), saved with smoothing in localStorage `doodlereef.brush`.
 - Brushes: Fin (was "Thin": Noah meant FIN, the streaky fin-ray brush), Tentacle (tapered shaded tube + suckers),
   Jelly arms (wavy translucent strands + ruffle). Path brushes re-render the whole stroke each move (`PATH_TOOLS`).
+- Lasso stays live after lifting (`held`): texture/color/size restyle it on `#live` until a page tap, new stroke, tool
+  switch, Clear, Undo or Done places it (`heldCommit`). A pinch doesn't place it. One undo step, taken when placed.
 - Guides: `GUIDES` in draw.js (fish, jelly, crab, octopus, seahorse, turtle, none); "Draw one" opens the matching guide.
 - Octopus species (unlock 9) uses the jelly wave motion.
 - `js/music.js`: generated Web Audio music (Lagoon, Night Reef, Bubble Lo-fi), starts on first tap after load.
