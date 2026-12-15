@@ -23,7 +23,7 @@
       <div class="hud-btns">
         <button id="viewBtn" class="chip view-chip">3D</button>
         <button id="feedBtn" class="chip">Feed</button>
-        <button id="hoopBtn" class="chip">Hoop</button>
+        <button id="toysBtn" class="chip">Toys</button>
         <button id="decorBtn" class="chip">Decorate</button>
         <button id="collBtn" class="chip">Collection</button>
         <button id="drawBtn" class="chip primary">+ Draw</button>
@@ -92,6 +92,10 @@
         <input id="nameIn" maxlength="24" placeholder="Name">
         <button id="diceBtn" class="chip">Random</button>
       </div>
+      <div id="speciesRow" class="sheet-row">
+        <div class="lbl">What is it?</div>
+        <div id="speciesChips" class="chips"></div>
+      </div>
       <div id="moveRow" class="sheet-row">
         <div class="lbl">Special move</div>
         <div id="moveChips" class="chips"></div>
@@ -128,6 +132,33 @@
       <button id="collClose" class="chip">Close</button>
     </header>
     <div id="collList" class="coll-list"></div>
+  </div>
+
+  <!-- ============ TOYS + UPGRADES ============ -->
+  <div id="toysSheet" class="sheet-wrap hidden">
+    <div class="sheet">
+      <div class="up-head">
+        <div><div class="up-title">Tank level <span id="upLevel">1</span></div><div id="upNext" class="up-next"></div></div>
+        <button id="toysClose" class="chip">Close</button>
+      </div>
+      <div class="up-bar"><div id="upFill"></div></div>
+      <div class="lbl">Toys</div>
+      <div id="toyList" class="up-list"></div>
+      <div class="lbl">Sea life you can draw</div>
+      <div id="speciesList" class="up-list"></div>
+    </div>
+  </div>
+
+  <div id="unlockSheet" class="sheet-wrap hidden">
+    <div class="sheet unlock">
+      <div class="unlock-kicker">Tank upgrade!</div>
+      <div id="unlockName" class="unlock-name"></div>
+      <div id="unlockBlurb" class="unlock-blurb"></div>
+      <div class="sheet-row btns">
+        <button id="unlockLater" class="chip">Later</button>
+        <button id="unlockGo" class="chip primary">Try it</button>
+      </div>
+    </div>
   </div>
 
   <div id="toast" class="toast"></div>

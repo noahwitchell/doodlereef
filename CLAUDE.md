@@ -24,3 +24,14 @@ smooth, soft, painterly look on purpose.
   analytically, so shadows match. Thickness `THICK` = .065 of the shorter side (Noah: quarter of v0.2's).
 - `js/vendor/three.module.js` + `three.core.js` (r187, vendored so it works offline). View switch chip
   saves `settings.view` ('2d'/'3d') and reloads.
+
+## Tank upgrades (v0.4)
+- `js/upgrades.js` `LADDER`: unlocks by number of creatures drawn (decor doesn't count; starters count).
+  Hoop 0, Bouncy Ball 3, Jellyfish 4, Bubble Wand 5, Crab 6, Pearl Race 7, Seahorse 8, Sea Turtle 10.
+- HUD "Toys" chip opens the tray (level, progress bar, toys Add/In the tank, species Draw one). Crossing a
+  threshold on save pops the "Tank upgrade!" card. Toy on/off saved in `settings.toys`.
+- Species = `item.species` (fish|jelly|crab|seahorse|turtle), picked on the save sheet. Motion profiles in
+  `SPECIES` (tank.js): crab stays on the sand (no yaw), jelly pulses + tentacles wave (`waveJelly`), seahorse
+  upright bob, turtle stiff bend. Only `games: true` species play hoop/ball/pearl.
+- Toys live in tank.js (`updToys`, `setToy`, ball/playB/chest), so both views get them; tank3d.js renders
+  ball, iridescent wand bubbles, chest with hinged lid + pearl. Wand: drag in the water instead of panning.

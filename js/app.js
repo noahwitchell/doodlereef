@@ -2,6 +2,7 @@ import { store, settings, saveSettings, uid, MOVES, moveLabel, randomName } from
 import { starterItems } from './starter.js';
 import { createDrawer } from './draw.js';
 import { Tank } from './tank.js';
+import { LADDER, SPECIES_LIST, creatureCount, unlocked, nextUp, newlyUnlocked } from './upgrades.js';
 
 const $ = s => document.querySelector(s);
 let items = [];
@@ -19,6 +20,9 @@ const tank = new TankClass($('#tank'), {
   onTouch() { $('#hint').style.opacity = 0; },
   onSelect(d) { for (const id of ['#dSmaller', '#dBigger', '#dFlip', '#dStore']) $(id).disabled = !d; },
   onDecorMoved(item) { store.put(item); },
+  onRally(n) { if (n === 3 || n === 6 || n % 10 === 0) toast(`${n} bops in a row!`); },
+  onPop(n) { toast(`${n} bubbles popped!`); },
+  onPearl(name) { toast(`${name} won the pearl!`); },
   onTrick(n) { if (n === 1 || n % 5 === 0) toast(n === 1 ? 'First hoop trick!' : `${n} hoop tricks!`); },
 });
 window.__tank = tank; // debug handle
@@ -27,7 +31,61 @@ function refreshTank() { tank.setItems(items, images); }
 $('#viewBtn').textContent = use3D ? '3D' : '2D';
 $('#viewBtn').onclick = () => { settings.view = use3D ? '2d' : '3d'; saveSettings(); location.reload(); };
 $('#feedBtn').onclick = () => tank.feedRandom();
-$('#hoopBtn').onclick = () => { tank.hoop.on = settings.hoop = !settings.hoop; tank.hoop.cd = 1.5; saveSettings(); $('#hoopBtn').classList.toggle('on', settings.hoop); };
+
+// ---------- toys + tank upgrades ----------
+settings.toys ||= {};
+if (settings.hoop) { settings.toys.hoop = true; settings.hoop = false; }
+const nCreatures = () => creatureCount(items);
+function setToy(id, on) {
+  settings.toys[id] = on; saveSettings(); tank.setToy(id, on);
+  $('#toysBtn').classList.toggle('on', LADDER.some(l => l.type === 'toy' && settings.toys[l.id] && unlocked(l.id, nCreatures())));
+}
+function upItem(l, n, btn) {
+  const d = document.createElement('div'), open = n >= l.at;
+  d.className = 'up-item' + (open ? '' : ' locked');
+  d.innerHTML = '<div class="tx"><div class="nm"></div><div class="bl"></div></div>';
+  d.querySelector('.nm').textContent = l.name;
+  d.querySelector('.bl').textContent = open ? l.blurb : `Unlocks at ${l.at} creatures`;
+  btn.className = 'chip'; d.appendChild(btn);
+  return d;
+}
+function renderToys() {
+  const n = nCreatures(), nx = nextUp(n), prev = [...LADDER].reverse().find(l => l.at <= n);
+  $('#upLevel').textContent = LADDER.filter(l => l.at <= n).length;
+  $('#upNext').textContent = nx ? `Draw ${nx.at - n} more creature${nx.at - n > 1 ? 's' : ''} to unlock ${nx.name}` : 'Everything unlocked. Nice reef!';
+  $('#upFill').style.width = nx ? `${Math.round((n - prev.at) / (nx.at - prev.at) * 100)}%` : '100%';
+  const tl = $('#toyList'), sl = $('#speciesList'); tl.innerHTML = ''; sl.innerHTML = '';
+  for (const l of LADDER) {
+    const b = document.createElement('button'), open = n >= l.at;
+    if (l.type === 'toy') {
+      const on = open && !!settings.toys[l.id];
+      tl.appendChild(upItem(l, n, b));
+      b.textContent = !open ? 'Locked' : on ? 'In the tank' : 'Add'; b.disabled = !open; b.classList.toggle('on', on);
+      b.onclick = () => { setToy(l.id, !settings.toys[l.id]); renderToys(); };
+    } else {
+      sl.appendChild(upItem(l, n, b));
+      b.textContent = open ? 'Draw one' : 'Locked'; b.disabled = !open;
+      b.onclick = () => { $('#toysSheet').classList.add('hidden'); startDraw(l.id); };
+    }
+  }
+}
+$('#toysBtn').onclick = () => { renderToys(); $('#toysSheet').classList.remove('hidden'); };
+$('#toysClose').onclick = () => $('#toysSheet').classList.add('hidden');
+let unlockQueue = [];
+function celebrate(list) {
+  unlockQueue.push(...list);
+  if ($('#unlockSheet').classList.contains('hidden')) nextUnlock();
+}
+function nextUnlock() {
+  const l = unlockQueue.shift();
+  if (!l) return $('#unlockSheet').classList.add('hidden');
+  $('#unlockName').textContent = l.name; $('#unlockBlurb').textContent = l.blurb;
+  $('#unlockGo').textContent = l.type === 'toy' ? 'Add it to the tank' : 'Draw one';
+  $('#unlockGo').onclick = () => { if (l.type === 'toy') { setToy(l.id, true); nextUnlock(); } else { unlockQueue = []; $('#unlockSheet').classList.add('hidden'); startDraw(l.id); } };
+  $('#unlockSheet').classList.remove('hidden');
+  if (tank.sparkle) for (let i = 0; i < 4; i++) setTimeout(() => tank.sparkle(tank.W * (.2 + i * .2), tank.H * .35, 18), i * 120);
+}
+$('#unlockLater').onclick = () => nextUnlock();
 $('#decorBtn').onclick = () => setDecorate(!tank.decorate);
 $('#dDone').onclick = () => setDecorate(false);
 function setDecorate(on) {
@@ -51,7 +109,9 @@ const drawer = createDrawer({
     openSave(res);
   },
 });
-$('#drawBtn').onclick = () => { setDecorate(false); show('draw'); drawer.open('fish'); };
+let drawSpecies = null;
+function startDraw(species) { drawSpecies = species || null; setDecorate(false); show('draw'); drawer.open('fish'); }
+$('#drawBtn').onclick = () => startDraw(null);
 function show(which) {
   $('#tankScreen').classList.toggle('hidden', which !== 'tank');
   $('#drawScreen').classList.toggle('hidden', which !== 'draw');
@@ -60,7 +120,11 @@ function show(which) {
 
 // ---------- save sheet ----------
 let pending = null;
-const sheet = { move: 'spin', size: 1, sway: true };
+const sheet = { move: 'spin', size: 1, sway: true, species: 'fish' };
+SPECIES_LIST.forEach(sp => {
+  const b = document.createElement('button'); b.className = 'chip'; b.dataset.sp = sp.id; b.textContent = sp.name;
+  b.onclick = () => { sheet.species = sp.id; syncSheet(); }; $('#speciesChips').appendChild(b);
+});
 MOVES.forEach(m => {
   const b = document.createElement('button'); b.className = 'chip'; b.textContent = m.label; b.dataset.move = m.id;
   b.onclick = () => { sheet.move = m.id; syncSheet(); }; $('#moveChips').appendChild(b);
@@ -69,6 +133,11 @@ $('#sizeChips').onclick = e => { const b = e.target.closest('button'); if (b) { 
 $('#swayChips').onclick = e => { const b = e.target.closest('button'); if (b) { sheet.sway = b.dataset.sway === '1'; syncSheet(); } };
 $('#diceBtn').onclick = () => { $('#nameIn').value = randomName(); };
 function syncSheet() {
+  const n = nCreatures();
+  for (const b of $('#speciesChips').children) {
+    const sp = SPECIES_LIST.find(x => x.id === b.dataset.sp), open = n >= sp.at || (pending && pending.editing && pending.editing.species === sp.id);
+    b.disabled = !open; b.textContent = open ? sp.name : `${sp.name} · ${sp.at}`; b.classList.toggle('on', b.dataset.sp === sheet.species);
+  }
   for (const b of $('#moveChips').children) b.classList.toggle('on', b.dataset.move === sheet.move);
   for (const b of $('#sizeChips').children) b.classList.toggle('on', +b.dataset.size === sheet.size);
   for (const b of $('#swayChips').children) b.classList.toggle('on', (b.dataset.sway === '1') === sheet.sway);
@@ -79,6 +148,8 @@ function openSave(res) {
   const fish = res.kind === 'fish';
   $('#moveRow').classList.toggle('hidden', !fish);
   $('#swayRow').classList.toggle('hidden', fish);
+  $('#speciesRow').classList.toggle('hidden', !fish);
+  sheet.species = ed ? ed.species || 'fish' : drawSpecies || 'fish';
   sheet.move = ed ? ed.move || 'spin' : MOVES[Math.random() * MOVES.length | 0].id;
   sheet.size = ed ? ed.size : 1; sheet.sway = ed ? !!ed.sway : true;
   $('#nameIn').value = ed ? ed.name : randomName();
@@ -93,10 +164,12 @@ $('#saveGo').onclick = async () => {
   const ed = r.editing;
   const it = ed ? ed : { id: uid(), kind: r.kind, created: Date.now(), inTank: true };
   Object.assign(it, { img: r.img, name: $('#nameIn').value.trim() || randomName(), size: sheet.size });
-  if (it.kind === 'fish') it.move = sheet.move; else { it.sway = sheet.sway; it.place ||= { x: Math.random() * .7 - .35, z: .25 + Math.random() * .5, s: 1, flip: false }; }
+  const before = nCreatures();
+  if (it.kind === 'fish') { it.move = sheet.move; it.species = sheet.species; } else { it.sway = sheet.sway; it.place ||= { x: Math.random() * .7 - .35, z: .25 + Math.random() * .5, s: 1, flip: false }; }
   await store.put(it);
   const im = await loadImg(it);
   if (!ed) items.push(it);
+  drawSpecies = null;
   $('#saveSheet').classList.add('hidden');
   show('tank');
   if (!ed && it.kind === 'fish') { tank.addFish(it, im); }
@@ -104,6 +177,8 @@ $('#saveGo').onclick = async () => {
   toast(ed ? `${it.name} updated` : it.kind === 'fish' ? `Say hi to ${it.name}!` : `${it.name} placed. Use Decorate to move it.`);
   pending = null;
   if (collOpen) renderColl();
+  const got = newlyUnlocked(before, nCreatures());
+  if (got.length) setTimeout(() => celebrate(got), 900);
 };
 
 // ---------- collection ----------
@@ -121,7 +196,7 @@ function renderColl() {
       <button class="chip tog"></button><button class="chip ed">Edit</button><button class="chip del">Delete</button></div>`;
     c.querySelector('img').src = it.img;
     c.querySelector('.nm').textContent = it.name;
-    c.querySelector('.mv').textContent = it.kind === 'fish' ? moveLabel(it.move) : (it.sway ? 'Sways' : 'Still');
+    c.querySelector('.mv').textContent = it.kind === 'fish' ? (it.species && it.species !== 'fish' ? SPECIES_LIST.find(x => x.id === it.species).name + ' · ' : '') + moveLabel(it.move) : (it.sway ? 'Sways' : 'Still');
     const tog = c.querySelector('.tog'); tog.textContent = it.inTank ? 'In tank' : 'Resting'; tog.classList.toggle('on', it.inTank);
     tog.onclick = async () => {
       it.inTank = !it.inTank; await store.put(it);
@@ -147,7 +222,7 @@ document.addEventListener('gesturestart', e => e.preventDefault());
     settings.seeded = true; saveSettings();
   }
   await Promise.all(items.map(loadImg));
-  tank.hoop.on = settings.hoop; $('#hoopBtn').classList.toggle('on', settings.hoop);
+  for (const l of LADDER) if (l.type === 'toy' && settings.toys[l.id] && unlocked(l.id, nCreatures())) setToy(l.id, true);
   refreshTank();
   setTimeout(() => { $('#hint').style.opacity = 0; }, 9000);
 })();

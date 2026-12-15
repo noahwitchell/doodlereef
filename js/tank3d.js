@@ -1,7 +1,7 @@
 // 3D tank: same swimming / moves / food / hoop logic as the 2D Tank (inherited), rendered with Three.js.
 // Every drawing becomes a bevelled cut-out solid that bends as it swims and catches real light.
 import * as THREE from './vendor/three.module.js';
-import { Tank, ACTIONS, clamp, rand, TAU, heart, star } from './tank.js';
+import { Tank, ACTIONS, SPECIES, spOf, clamp, rand, TAU, heart, star } from './tank.js';
 import { buildGeometry, bledTexture } from './extrude.js';
 
 const FOG = 0x0e3850;
@@ -90,6 +90,36 @@ export class Tank3D extends Tank {
     this.hoopRing.castShadow = true;
     this.hoopString = new THREE.Mesh(new THREE.CylinderGeometry(.012, .012, 1, 6), new THREE.MeshStandardMaterial({ color: 0xdde6ea, roughness: .9 }));
     this.hoopGroup.add(this.hoopRing, this.hoopString); S.add(this.hoopGroup);
+
+    // wand bubbles: bigger, shinier, a little pink
+    this.playMesh = inst(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshPhysicalMaterial({ color: 0xffffff, transparent: true, opacity: .28, roughness: .02, iridescence: 1, iridescenceIOR: 1.6, emissive: 0xbfeaff, emissiveIntensity: .35, depthWrite: false }), 48);
+
+    // beach ball: six gores around the sphere
+    const gores = canvasTex(384, 64, (g, w, h) => { const c = ['#ff5d73', '#fff3e8', '#3a8dff', '#fff3e8', '#ffc93c', '#fff3e8']; for (let i = 0; i < 6; i++) { g.fillStyle = c[i]; g.fillRect(i * w / 6, 0, w / 6 + 1, h); } });
+    this.ballMesh = new THREE.Mesh(new THREE.SphereGeometry(1, 36, 24), new THREE.MeshStandardMaterial({ map: gores, roughness: .32, roughnessMap: this.roughTex }));
+    this.ballMesh.castShadow = true; this.ballMesh.visible = false; S.add(this.ballMesh);
+
+    // treasure chest with a hinged lid and a pearl
+    const wood = canvasTex(128, 128, (g, w, h) => { g.fillStyle = '#7a4a22'; g.fillRect(0, 0, w, h); for (let i = 0; i < 9; i++) { g.fillStyle = i % 2 ? '#6a3e1b' : '#8a5a2b'; g.fillRect(0, i * h / 9, w, h / 9 - 2); } });
+    const woodM = new THREE.MeshStandardMaterial({ map: wood, roughness: .85, roughnessMap: this.roughTex });
+    const gold = new THREE.MeshStandardMaterial({ color: 0xe8b84a, roughness: .35, metalness: .85, roughnessMap: this.roughTex });
+    const C = this.chestGroup = new THREE.Group();
+    const bev = (w, h, d) => new THREE.BoxGeometry(w, h, d, 1, 1, 1);
+    const base = new THREE.Mesh(bev(1, .62, .66), woodM); base.position.y = .31;
+    const bands = [-.36, .36].map(x => { const b = new THREE.Mesh(bev(.07, .64, .68), gold); b.position.set(x, .31, 0); return b; });
+    const rimB = new THREE.Mesh(bev(1.02, .06, .68), gold); rimB.position.y = .6;
+    this.chestLid = new THREE.Group(); this.chestLid.position.set(0, .62, -.33);
+    const lid = new THREE.Mesh(new THREE.CylinderGeometry(.33, .33, 1, 24, 1, false, 0, Math.PI), woodM);
+    lid.rotation.z = Math.PI / 2; lid.position.z = .33;
+    const lidBands = [-.36, .36].map(x => { const b = new THREE.Mesh(new THREE.CylinderGeometry(.345, .345, .07, 24, 1, false, 0, Math.PI), gold); b.rotation.z = Math.PI / 2; b.position.set(x, 0, .33); return b; });
+    const lock = new THREE.Mesh(bev(.14, .16, .05), gold); lock.position.set(0, .52, .34);
+    const under = new THREE.Mesh(bev(1, .03, .66), woodM); under.position.set(0, .015, .33);
+    this.chestLid.add(lid, under, ...lidBands);
+    C.add(base, ...bands, rimB, this.chestLid, lock);
+    C.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
+    this.pearlMesh = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 20), new THREE.MeshStandardMaterial({ color: 0xfff6fb, roughness: .12, metalness: .2, emissive: 0xffe0f0, emissiveIntensity: .35 }));
+    this.pearlMesh.castShadow = true;
+    C.visible = false; this.pearlMesh.visible = false; S.add(C, this.pearlMesh);
   }
 
   // ---------- environment (rebuilt when the tank's width changes) ----------
@@ -213,7 +243,7 @@ export class Tank3D extends Tank {
   // swim bend: mostly side-to-side (through the body's thickness, like a real fish) plus a little up-down
   bendFish(o, ph, amp, aspect) {
     const pos = o.mesh.geometry.attributes.position, nor = o.mesh.geometry.attributes.normal;
-    const P = pos.array, N = nor.array, B = o.base, BN = o.nrm;
+    const P = pos.array, N = nor.array, B = o.base, BN = o.nrm; o.rest = false;
     const az = amp * .75, ay = amp * aspect * .45;
     for (let i = 0; i < P.length; i += 3) {
       const u = B[i] + .5, tail = Math.pow(Math.max(0, 1 - u), 1.6), w = .1 + tail;
@@ -225,6 +255,16 @@ export class Tank3D extends Tank {
     }
     pos.needsUpdate = true; nor.needsUpdate = true;
   }
+  // jellyfish: the bell stays put, everything below it trails and waves
+  waveJelly(o, ph) {
+    const pos = o.mesh.geometry.attributes.position, P = pos.array, B = o.base, a = o.shape.aspect; o.rest = false;
+    for (let i = 0; i < P.length; i += 3) {
+      const v = clamp(.5 - B[i + 1] / a, 0, 1), k = v * v; // 0 at the top, 1 at the bottom
+      P[i] = B[i] + Math.sin(ph * 1.3 - v * 5 + B[i] * 3) * .05 * k; P[i + 1] = B[i + 1]; P[i + 2] = B[i + 2] + Math.cos(ph - v * 4) * .03 * k;
+    }
+    pos.needsUpdate = true;
+  }
+  restMesh(o) { if (o.rest) return; const g = o.mesh.geometry; g.attributes.position.array.set(o.base); g.attributes.normal.array.set(o.nrm); g.attributes.position.needsUpdate = g.attributes.normal.needsUpdate = true; o.rest = true; }
   swayDecor(o, t, ph, on) {
     const pos = o.mesh.geometry.attributes.position, P = pos.array, B = o.base, a = o.shape.aspect;
     if (!on) { if (!o.still) { P.set(B); pos.needsUpdate = true; o.still = true; } return; }
@@ -241,13 +281,17 @@ export class Tank3D extends Tank {
       const x = f.x + (m.dx || 0), y = f.y + (m.dy || 0), z = Math.max(8, f.z + (m.dz || 0));
       const sc = m.s || 1;
       const speed = Math.hypot(f.vx, f.vy) / f.speed;
-      const amp = (.05 + .07 * clamp(speed, 0, 1.4) + (f.petting ? .05 : 0)) * (m.amp != null ? m.amp : 1);
-      this.bendFish(o, f.ph, amp, o.shape.aspect);
-      let rz = -(m.rot || 0) * f.face;
-      if (!a || !a.def.lock) rz += clamp(f.vy / (Math.hypot(f.vx, f.vz) + f.speed * .5), -.6, .6) * .5 - f.lean * f.face;
-      o.group.position.set(x, y, -z);
+      const sp = spOf(f), stiff = sp === SPECIES.turtle ? .35 : sp === SPECIES.seahorse ? .3 : 1;
+      const amp = (.05 + .07 * clamp(speed, 0, 1.4) + (f.petting ? .05 : 0)) * (m.amp != null ? m.amp : 1) * stiff;
+      let px = 1, py = 1, by = 0, rz = -(m.rot || 0) * f.face;
+      if (sp === SPECIES.jelly) { this.waveJelly(o, f.ph); const pu = Math.sin(f.ph); px = 1 - pu * .07; py = 1 + pu * .06; by = Math.max(0, pu) * 6; }
+      else if (sp === SPECIES.crab) { this.restMesh(o); rz += Math.sin(f.ph * 3) * .05 * Math.min(1, Math.hypot(f.vx, f.vz) / 15); }
+      else this.bendFish(o, f.ph, amp, o.shape.aspect);
+      if ((!a || !a.def.lock) && sp.pitch) rz += clamp(f.vy / (Math.hypot(f.vx, f.vz) + f.speed * .5), -.6, .6) * .5 * sp.pitch - f.lean * f.face;
+      if (sp === SPECIES.seahorse) by = Math.sin(f.ph * .5) * 5;
+      o.group.position.set(x, y + by, -z);
       o.group.rotation.set(0, f.yaw + (m.dyaw || 0), rz);
-      o.group.scale.set(f.L * sc * (m.sx != null ? m.sx : 1), f.L * sc * (m.sy || 1), f.L * sc);
+      o.group.scale.set(f.L * sc * (m.sx != null ? m.sx : 1) * px, f.L * sc * (m.sy || 1) * py, f.L * sc);
       const [sx, sy, s] = this.P(x, y, z);
       f.sc = { x: sx, y: sy, r: Math.max(f.L, f.H) * s * .5, w: f.L * s * sc * Math.max(.35, Math.abs(Math.cos(f.yaw))), h: f.H * s * sc };
     }
@@ -280,6 +324,20 @@ export class Tank3D extends Tank {
     const dm = this.dropMesh; n = 0;
     for (const d of this.drops) { if (n >= 300) break; M.compose(v.set(d.x, d.y, -d.z), q.identity(), s.setScalar(d.r)); dm.setMatrixAt(n++, M); }
     dm.count = n; dm.instanceMatrix.needsUpdate = true;
+    const pm = this.playMesh; n = 0;
+    for (const b of this.playB) { if (n >= 48) break; M.compose(v.set(b.x, b.y, -b.z), q.identity(), s.setScalar(b.r)); pm.setMatrixAt(n++, M); }
+    pm.count = n; pm.instanceMatrix.needsUpdate = true;
+    const ball = this.ball;
+    this.ballMesh.visible = !!ball;
+    if (ball) { this.ballMesh.position.set(ball.x, ball.y, -ball.z); this.ballMesh.scale.setScalar(ball.r); this.ballMesh.rotation.set(.4, 0, -ball.rot); }
+    const ch = this.chest, cp = this.chestPos();
+    this.chestGroup.visible = !!this.toys.pearl;
+    if (this.toys.pearl) {
+      this.chestGroup.position.set(cp.x, 0, -cp.z); this.chestGroup.scale.set(cp.w, cp.h / .95, cp.w * .7); this.chestGroup.rotation.y = -.35;
+      this.chestLid.rotation.x = -ch.open * 1.85;
+    }
+    this.pearlMesh.visible = !!ch.pearl;
+    if (ch.pearl) { this.pearlMesh.position.set(ch.pearl.x, ch.pearl.y, -ch.pearl.z); this.pearlMesh.scale.setScalar(15 + Math.sin(this.t * 4) * 1.2); }
     // hoop
     const h = this.hoop;
     this.hoopGroup.visible = h.on;

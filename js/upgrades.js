@@ -1,0 +1,16 @@
+// Tank upgrades: drawing more creatures unlocks toys and new kinds of sea life.
+export const LADDER = [
+  { at: 0, id: 'hoop', type: 'toy', name: 'Hoop', blurb: 'Fish leap through a hoop at the surface. Tap it to send one now.' },
+  { at: 3, id: 'ball', type: 'toy', name: 'Bouncy Ball', blurb: 'Your fish bop a beach ball around the surface. Tap the ball to toss it.' },
+  { at: 4, id: 'jelly', type: 'species', name: 'Jellyfish', blurb: 'Drifts and pulses. Draw the bell on top and tentacles hanging down.' },
+  { at: 5, id: 'wand', type: 'toy', name: 'Bubble Wand', blurb: 'Drag through the water to blow bubbles. Your fish chase them and pop them.' },
+  { at: 6, id: 'crab', type: 'species', name: 'Crab', blurb: 'Scuttles along the sand and snacks on food that reaches the floor.' },
+  { at: 7, id: 'pearl', type: 'toy', name: 'Pearl Race', blurb: 'A treasure chest for the sand. Tap it: the first fish to the pearl wins and shows off.' },
+  { at: 8, id: 'seahorse', type: 'species', name: 'Seahorse', blurb: 'Bobs upright and drifts slowly. Draw it standing tall.' },
+  { at: 10, id: 'turtle', type: 'species', name: 'Sea Turtle', blurb: 'A big, slow, steady swimmer. Draw it side-on, flippers out.' },
+];
+export const SPECIES_LIST = [{ id: 'fish', name: 'Fish', at: 0 }, ...LADDER.filter(l => l.type === 'species')];
+export const creatureCount = items => items.filter(i => i.kind === 'fish').length;
+export const unlocked = (id, n) => { const l = LADDER.find(x => x.id === id); return !l || n >= l.at; };
+export const nextUp = n => LADDER.find(l => l.at > n) || null;
+export const newlyUnlocked = (before, after) => LADDER.filter(l => l.at > before && l.at <= after);

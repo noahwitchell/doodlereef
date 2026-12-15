@@ -38,7 +38,16 @@ const ACTIONS = {
     update: (t, f, a) => { f.y = lerp(a.y0, a.y1, ease(a.p)); } },
 };
 
-export { ACTIONS, clamp, lerp, rand, TAU, heart, star };
+// How each kind of creature moves. games = joins hoop / ball / pearl race.
+const SPECIES = {
+  fish: { speed: 1, yaw: true, pitch: 1, games: true },
+  turtle: { speed: .55, yaw: true, pitch: .6, games: true },
+  seahorse: { speed: .32, yaw: true, pitch: .15, games: true, tall: true },
+  jelly: { speed: .3, yaw: false, pitch: 0, games: false, tall: true },
+  crab: { speed: .5, yaw: false, pitch: 0, games: false, tall: true, floor: true },
+};
+const spOf = f => SPECIES[f.item.species] || SPECIES.fish;
+export { ACTIONS, SPECIES, spOf, clamp, lerp, rand, TAU, heart, star };
 export class Tank {
   constructor(canvas, hooks = {}) {
     this.c = canvas; this.hooks = hooks;
@@ -46,6 +55,9 @@ export class Tank {
     this.TH = 900; this.TD = 760; this.cd = 1500; this.camY = 520; this.camX = 0; this.top = 260;
     this.fish = []; this.decor = []; this.food = []; this.bubbles = []; this.drops = []; this.fx = [];
     this.hoop = { on: false, x: 0, y: 0, z: 0, R: 70, cd: 4, tricks: 0 };
+    this.toys = { ball: false, wand: false, pearl: false };
+    this.ball = null; this.ballCd = 2; this.playB = []; this.popped = 0;
+    this.chest = { open: 0, want: 0, pearl: null, closeT: 0, wins: 0 };
     this.decorate = false; this.sel = null; this.t = 0; this.aer = 0;
     this.resize();
     addEventListener('resize', () => this.resize());
@@ -121,21 +133,35 @@ export class Tank {
       vx: 0, vy: 0, vz: 0, tx: 0, ty: 0, tz: 0, tt: 0, turn: 1, face: 1, ph: rand(0, TAU), action: null,
       petting: false, lean: 0, eatCd: 0, full: 0, task: null, sc: null, fed: 0 };
     this.sizeFish(f);
-    f.speed = rand(.35, .6) * f.L * (1.25 - item.size * .2);
-    this.setFace(f, Math.random() < .5 ? -1 : 1);
+    const sp = spOf(f);
+    f.speed = rand(.35, .6) * f.L * (1.25 - item.size * .2) * sp.speed;
+    this.setFace(f, !sp.yaw || Math.random() < .5 ? 1 : -1);
+    if (sp.floor) f.y = f.H * .5;
     this.retarget(f);
-    if (enter) { f.y = this.TH + f.H; this.act(f, 'drop', { y0: this.TH + f.H, y1: this.TH * .6 }); }
+    if (enter) { f.y = this.TH + f.H; this.act(f, 'drop', { y0: this.TH + f.H, y1: sp.floor ? f.H * .5 : this.TH * .6, dur: sp.floor ? 1.8 : 1.1 }); }
     return f;
   }
   setFace(f, dir) { f.face = dir; f.turn = dir; f.yaw = dir > 0 ? 0 : Math.PI; }
   sizeFish(f) {
     const len = this.L * f.item.size, a = f.img.height / f.img.width;
-    const k = Math.min(1, 1.15 / a); // tall fish: limit height
+    const k = Math.min(1, (spOf(f).tall ? 1.9 : 1.15) / a); // tall creatures: limit height
     f.L = len * k; f.H = f.L * a; f.thick = Math.min(f.L, f.H) * .065;
   }
   addFish(item, img) { const f = this.makeFish(item, img, true); this.fish.push(f); return f; }
   retarget(f) {
-    const m = f.L * .6;
+    const m = f.L * .6, sp = spOf(f);
+    if (sp.floor) { // crabs: short scuttles along the sand, sometimes a pause
+      const stay = Math.random() < .35;
+      f.tx = stay ? f.x : clamp(f.x + rand(-.3, .3) * this.TW, -this.TW / 2 + m, this.TW / 2 - m);
+      f.tz = stay ? f.z : rand(40, this.TD - 40); f.ty = f.H * .5; f.tt = rand(2, 5);
+      if (stay && !f.action && Math.random() < .5) this.act(f, 'wiggle');
+      return;
+    }
+    if (sp === SPECIES.jelly) {
+      f.tx = clamp(f.x + rand(-200, 200), -this.TW / 2 + m, this.TW / 2 - m);
+      f.ty = rand(f.H * .6 + 30, this.TH - f.H * .6 - 40); f.tz = rand(40, this.TD - 40); f.tt = rand(6, 12);
+      return;
+    }
     f.tx = rand(-this.TW / 2 + m, this.TW / 2 - m); f.ty = rand(f.H * .6 + 30, this.TH - f.H * .6 - 40); f.tz = rand(40, this.TD - 40);
     f.tt = rand(5, 11);
   }
@@ -195,12 +221,13 @@ export class Tank {
     if (this.hoop.on && this.fish.length) {
       this.hoop.cd -= dt;
       if (this.hoop.cd <= 0) {
-        const free = this.fish.filter(f => !f.action && !f.task && !f.petting);
+        const free = this.fish.filter(f => !f.action && !f.task && !f.petting && spOf(f).games);
         if (free.length) this.sendToHoop(free[Math.random() * free.length | 0]);
         this.hoop.cd = rand(7, 13);
       }
     }
     for (const f of this.fish) this.updFish(f, dt);
+    this.updToys(dt);
     // food sinks with a little flutter
     for (const k of this.food) {
       k.y += k.vy * dt; k.ph += dt * 3; k.x += Math.sin(k.ph) * 12 * dt; k.rot += dt;
@@ -256,11 +283,31 @@ export class Tank {
       if (d < f.L * .45 && Math.abs(f.turn - dir) < .3) { this.leapFrom(f, dir, true); return; }
       if (d < f.L * .45) tx += dir * 30; // nose around to face the hoop
       if (f.task.t > 14) f.task = null;
+    } else if (f.task && f.task.type === 'ball' && this.ball) {
+      const b = this.ball;
+      tx = b.x - f.face * b.r * .2; ty = Math.min(this.TH - f.H * .5 - 8, Math.min(b.y, this.TH) - b.r - f.H * .25); tz = b.z; sp *= 1.9;
+      f.task.t += dt;
+      if (Math.hypot(f.x - b.x, f.y - b.y, f.z - b.z) < b.r + f.L * .45 && b.y < this.TH + b.r * .4 && b.vy < 150) this.bumpBall(f);
+      if (f.task && f.task.t > 10) f.task = null;
+    } else if (f.task && f.task.type === 'pearl' && this.chest.pearl) {
+      const q = this.chest.pearl;
+      tx = q.x - f.face * f.L * .35; ty = q.y; tz = q.z; sp *= 2.1;
+      if (q.ready && Math.hypot(f.x - q.x, f.y - q.y, f.z - q.z) < f.L * .5) { this.winPearl(f); return; }
     } else {
       if (f.task) f.task = null;
+      const spc = spOf(f);
       let best = null, bd = 1e9;
       if (this.food.length && f.eatCd <= 0 && f.full <= 0) {
-        for (const k of this.food) { const d = Math.hypot(k.x - f.x, k.y - f.y, k.z - f.z); if (d < bd) { bd = d; best = k; } }
+        for (const k of this.food) { if (spc.floor && k.y > f.H * 1.2) continue; const d = Math.hypot(k.x - f.x, k.y - f.y, k.z - f.z); if (d < bd) { bd = d; best = k; } }
+      }
+      // bubble-wand bubbles: chase and pop them
+      if (!best && this.playB.length && !spc.floor) {
+        let pb = null, pd = this.TW * .7;
+        for (const q of this.playB) { const d = Math.hypot(q.x - f.x, q.y - f.y, q.z - f.z); if (d < pd) { pd = d; pb = q; } }
+        if (pb) {
+          tx = pb.x - f.face * f.L * .3; ty = pb.y; tz = pb.z; sp *= 1.5; f.tt = 1;
+          if (pd < f.L * .45 + pb.r) this.popPlay(pb, f);
+        }
       }
       if (best) {
         tx = best.x - f.face * f.L * .3; ty = best.y; tz = best.z; sp *= 1.8;
@@ -288,8 +335,116 @@ export class Tank {
       f.yaw += clamp(diff, -dt * 2.6, dt * 2.6);
       f.yaw = ((f.yaw + Math.PI) % TAU + TAU) % TAU - Math.PI;
     }
+    const spc = spOf(f);
+    if (!spc.yaw) f.yaw = 0;
+    if (spc.floor) { f.y = f.H * .5 + Math.abs(Math.sin(f.ph * 1.5)) * 3 * Math.min(1, Math.hypot(f.vx, f.vz) / 20); f.vy = 0; }
     f.turn = Math.cos(f.yaw); if (Math.abs(f.turn) > .25) f.face = Math.sign(f.turn);
-    f.ph += dt * (3 + Math.hypot(f.vx, f.vy) / f.L * 4);
+    f.ph += dt * (spc === SPECIES.jelly ? 1.8 : spc.floor ? 2 + Math.hypot(f.vx, f.vz) / f.L * 8 : 3 + Math.hypot(f.vx, f.vy) / f.L * 4);
+  }
+
+  // ---------- toys ----------
+  setToy(id, on) {
+    if (id === 'hoop') { this.hoop.on = on; this.hoop.cd = 1.5; return; }
+    this.toys[id] = on;
+    if (id === 'ball') this.ball = on ? { x: 0, y: this.TH - 20, z: this.TD * .3, vx: 0, vy: 0, vz: 0, r: 46, rot: 0, rally: 0, calm: 0 } : null;
+    if (id === 'wand' && !on) this.playB.length = 0;
+    if (id === 'pearl' && !on) { this.chest.pearl = null; this.chest.want = 0; this.chest.open = 0; }
+    if (!on) for (const f of this.fish) if (f.task && f.task.type === id) f.task = null;
+  }
+  chestPos() { return { x: this.TW * .27, z: this.TD * .3, w: 150, h: 95 }; }
+  gamers() { return this.fish.filter(f => spOf(f).games && !f.petting && !(f.action && f.action.def.lock)); }
+  updToys(dt) {
+    const TH = this.TH, b = this.ball;
+    if (b) {
+      const yf = TH - b.r * .35;
+      if (b.y > TH) { b.vy -= 950 * dt; b.vx *= 1 - .2 * dt; b.vz *= 1 - .2 * dt; }
+      else { b.vy += ((yf - b.y) * 9 - b.vy * 3) * dt; b.vx *= 1 - 1.4 * dt; b.vz *= 1 - 1.4 * dt; }
+      const wasAir = b.y > TH;
+      b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; b.rot += b.vx * dt / b.r;
+      if (wasAir && b.y <= TH && b.vy < -200) this.splash(b.x, b.z, 18);
+      const mx = this.TW / 2 - b.r; if (Math.abs(b.x) > mx) { b.x = Math.sign(b.x) * mx; b.vx *= -.6; }
+      if (b.z < b.r) { b.z = b.r; b.vz *= -.6; } if (b.z > this.TD - b.r) { b.z = this.TD - b.r; b.vz *= -.6; }
+      if (b.y < b.r) { b.y = b.r; b.vy = Math.abs(b.vy); }
+      // rally ends once the ball has settled back on the water
+      if (b.y < TH && Math.abs(b.vy) < 25 && Math.abs(b.y - yf) < 8) { b.calm += dt; if (b.calm > 1.2) b.rally = 0; } else b.calm = 0;
+      this.ballCd -= dt;
+      if (this.ballCd <= 0 && !this.fish.some(f => f.task && f.task.type === 'ball')) {
+        const free = this.gamers().filter(f => !f.task && !f.action);
+        if (free.length) {
+          free.sort((p, q) => Math.hypot(p.x - b.x, p.z - b.z) - Math.hypot(q.x - b.x, q.z - b.z));
+          free[0].task = { type: 'ball', t: 0 };
+        }
+        this.ballCd = rand(2.5, 5);
+      }
+    }
+    for (const q of this.playB) { q.y += q.vy * dt; q.ph += dt * 3; q.x += Math.sin(q.ph) * 22 * dt; }
+    this.playB = this.playB.filter(q => { if (q.y > TH - q.r) { this.fx.push({ type: 'ripple', x: q.x, z: q.z, t: 0, life: .6 }); return false; } return !q.popped; });
+    const c = this.chest;
+    if (this.toys.pearl) {
+      c.open += clamp(c.want - c.open, -dt * 2.5, dt * 2.5);
+      if (c.closeT > 0) { c.closeT -= dt; if (c.closeT <= 0) c.want = 0; }
+      const q = c.pearl;
+      if (q) {
+        if (q.y < TH * .42) q.y += 80 * dt; else q.ready = true;
+        if (q.y > this.chestPos().h + 40) q.ready = true;
+        q.x += Math.sin(this.t * 1.5) * 8 * dt;
+        if (q.ready && !q.called) { q.called = true; for (const f of this.gamers()) if (!f.task) f.task = { type: 'pearl', t: 0 }; }
+      }
+    }
+  }
+  bumpBall(f) {
+    const b = this.ball;
+    b.vy = rand(560, 700); b.vx = clamp((b.x - f.x) * 2.2, -220, 220) + rand(-70, 70); b.vz = rand(-40, 40);
+    b.rally++; f.task = null; if (!f.action) this.act(f, 'gulp');
+    if (b.rally >= 2) this.hooks.onRally && this.hooks.onRally(b.rally);
+    this.ballCd = rand(.2, .7);
+  }
+  tossBall() { const b = this.ball; b.vy = 680; b.vx = rand(-160, 160); b.rally = 0; if (b.y < this.TH) this.splash(b.x, b.z, 10); this.ballCd = .3; }
+  wandAt(sx, sy) {
+    const z = this.TD * .22, s = this.F / (z + this.cd);
+    const x = clamp(this.camX + (sx - this.cx) / s, -this.TW / 2 + 30, this.TW / 2 - 30);
+    const y = clamp(this.camY + (this.vy - sy) / s, 30, this.TH - 60);
+    this.playB.push({ x: x + rand(-8, 8), y, z: z + rand(-20, 20), r: rand(14, 26), vy: rand(28, 50), ph: rand(0, TAU) });
+    if (this.playB.length > 40) this.playB.shift();
+  }
+  popPlay(q, f) {
+    q.popped = true; this.popped++;
+    const [sx, sy, s] = this.P(q.x, q.y, q.z);
+    this.fx.push({ type: 'ring', x: sx, y: sy, r: q.r * s, t: 0, life: .4 });
+    if (Math.random() < .35) this.heartAt(f);
+    if (this.popped % 15 === 0) this.hooks.onPop && this.hooks.onPop(this.popped);
+  }
+  openChest() {
+    const c = this.chest; if (c.pearl || c.open > .1) return;
+    const p = this.chestPos();
+    c.want = 1; c.pearl = { x: p.x, y: p.h * .7, z: p.z, ready: false, called: false };
+  }
+  winPearl(f) {
+    const c = this.chest, q = c.pearl;
+    c.pearl = null; c.closeT = 1.4; c.wins++;
+    const [sx, sy] = this.P(q.x, q.y, q.z); this.sparkle(sx, sy, 20);
+    for (const o of this.fish) if (o.task && o.task.type === 'pearl') o.task = null;
+    this.doMove(f);
+    this.hooks.onPearl && this.hooks.onPearl(f.item.name);
+  }
+  hitBall(x, y) { const b = this.ball; if (!b) return false; const [bx, by, s] = this.P(b.x, b.y, b.z); return Math.hypot(x - bx, y - by) < b.r * s * 1.3 + 8; }
+  hitChest(x, y) {
+    if (!this.toys.pearl) return false;
+    const p = this.chestPos(), [cx, cy, s] = this.P(p.x, p.h / 2, p.z);
+    return Math.abs(x - cx) < p.w * s * .6 + 8 && Math.abs(y - cy) < p.h * s * .7 + 8;
+  }
+  drawBall2D() {
+    const g = this.ctx, b = this.ball, [sx, sy, s] = this.P(b.x, b.y, b.z), r = b.r * s;
+    const cols = ['#ff5d73', '#fff3e8', '#3a8dff', '#fff3e8', '#ffc93c', '#fff3e8'];
+    for (let i = 0; i < 6; i++) { g.beginPath(); g.moveTo(sx, sy); g.arc(sx, sy, r, b.rot + i * TAU / 6, b.rot + (i + 1) * TAU / 6); g.fillStyle = cols[i]; g.fill(); }
+    g.beginPath(); g.arc(sx, sy, r, 0, TAU); g.strokeStyle = 'rgba(0,0,0,.25)'; g.lineWidth = 2; g.stroke();
+  }
+  drawChest2D() {
+    const g = this.ctx, p = this.chestPos(), [sx, sy, s] = this.P(p.x, 0, p.z), w = p.w * s, h = p.h * s;
+    g.fillStyle = '#8a5a2b'; g.fillRect(sx - w / 2, sy - h * .7, w, h * .7);
+    g.save(); g.translate(sx, sy - h * .7); g.rotate(-this.chest.open * .9); g.fillStyle = '#9b6a35'; g.fillRect(-w / 2, -h * .3, w, h * .3); g.restore();
+    const q = this.chest.pearl;
+    if (q) { const [px, py, ps] = this.P(q.x, q.y, q.z); g.beginPath(); g.arc(px, py, 14 * ps, 0, TAU); g.fillStyle = '#fff6fb'; g.fill(); }
   }
 
   // ---------- drawing ----------
@@ -356,6 +511,9 @@ export class Tank {
     for (const k of this.food) list.push({ z: k.z, f: () => this.drawFood(k) });
     for (const b of this.bubbles) list.push({ z: b.z, f: () => this.drawBubble(b) });
     for (const d of this.drops) list.push({ z: d.z, f: () => this.drawDrop(d) });
+    for (const q of this.playB) list.push({ z: q.z, f: () => this.drawBubble(q) });
+    if (this.ball) list.push({ z: this.ball.z, f: () => this.drawBall2D() });
+    if (this.toys.pearl) list.push({ z: this.chestPos().z, f: () => this.drawChest2D() });
     if (this.hoop.on) { list.push({ z: this.hoop.z + 1, f: () => this.drawHoop(true) }); list.push({ z: this.hoop.z - 1, f: () => this.drawHoop(false) }); }
     list.sort((a, b) => b.z - a.z);
     for (const it of list) it.f();
@@ -594,22 +752,26 @@ export class Tank {
         return;
       }
       if (this.hitHoop(p.x, p.y)) {
-        const free = this.fish.filter(f => !(f.action && f.action.def.lock));
+        const free = this.fish.filter(f => !(f.action && f.action.def.lock) && spOf(f).games);
         if (free.length) {
           free.sort((a, b) => Math.hypot(a.x - this.hoop.x, a.z - this.hoop.z) - Math.hypot(b.x - this.hoop.x, b.z - this.hoop.z));
           this.sendToHoop(free[0]);
         }
         return;
       }
+      if (this.hitBall(p.x, p.y)) { this.tossBall(); return; }
+      if (this.hitChest(p.x, p.y)) { this.openChest(); return; }
       const sy0 = this.P(0, this.TH, 0)[1];
       const f = this.hitFish(p.x, p.y);
       if (f) { pr = { mode: 'fish', f, id: e.pointerId, x0: p.x, y0: p.y, t0: now, pet: false, acc: 0, lx: p.x, ly: p.y }; return; }
       if (p.y < sy0) { this.feedAt(p.x); return; }
+      if (this.toys.wand) { this.wandAt(p.x, p.y); pr = { mode: 'wand', id: e.pointerId, last: now }; return; }
       pr = { mode: 'pan', id: e.pointerId, x0: p.x, cam: this.camX };
     });
     c.addEventListener('pointermove', e => {
       if (!pr || e.pointerId !== pr.id) return;
       const p = pt(e);
+      if (pr.mode === 'wand') { const n = performance.now(); if (n - pr.last > 70) { pr.last = n; this.wandAt(p.x, p.y); } return; }
       if (pr.mode === 'pan') { this.camX = clamp(pr.cam - (p.x - pr.x0) / this.s0 * .7, -this.TW * .12, this.TW * .12); return; }
       if (pr.mode === 'decor') {
         const q = this.floorAt(pr.bx + p.x - pr.x0, pr.by + p.y - pr.y0);
