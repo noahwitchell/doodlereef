@@ -100,6 +100,7 @@ export class Tank {
     s = clamp(s, smin, smax);
     return { x: clamp(this.camX + (sx - this.cx) / s, -this.TW / 2 + 40, this.TW / 2 - 40), z: this.F / s - this.cd };
   }
+  rippleAt(sx, sy, life = .9) { const q = this.planeAt(sx, sy, this.TH); this.fx.push({ type: 'ripple', x: q.x, z: q.z, t: 0, life }); }
   setHoopPos(fx, fz) { this.hoopFrac = { x: fx, z: fz }; this.hoop.x = this.TW * fx; this.hoop.z = this.TD * fz; }
   planeAt(sx, sy, Y) { // screen -> point on the horizontal plane at height Y
     let s = (this.vy - sy) / Math.max(1, Y - this.camY);
@@ -771,12 +772,14 @@ export class Tank {
       const f = this.hitFish(p.x, p.y);
       if (f) { pr = { mode: 'fish', f, id: e.pointerId, x0: p.x, y0: p.y, t0: now, pet: false, acc: 0, lx: p.x, ly: p.y }; return; }
       if (p.y < sy0) { this.feedAt(p.x); return; }
+      if (p.y < this.P(0, this.TH, this.TD)[1]) { this.rippleAt(p.x, p.y); pr = { mode: 'water', id: e.pointerId, last: now }; return; }
       if (this.toys.wand) { this.wandAt(p.x, p.y); pr = { mode: 'wand', id: e.pointerId, last: now }; return; }
       pr = { mode: 'pan', id: e.pointerId, x0: p.x, cam: this.camX };
     });
     c.addEventListener('pointermove', e => {
       if (!pr || e.pointerId !== pr.id) return;
       const p = pt(e);
+      if (pr.mode === 'water') { const n = performance.now(); if (n - pr.last > 55) { pr.last = n; this.rippleAt(p.x, p.y, .3); } return; }
       if (pr.mode === 'wand') { const n = performance.now(); if (n - pr.last > 70) { pr.last = n; this.wandAt(p.x, p.y); } return; }
       if (pr.mode === 'hoop') {
         if (!pr.moved && Math.hypot(p.x - pr.x0, p.y - pr.y0) < 10) return;

@@ -50,3 +50,14 @@ smooth, soft, painterly look on purpose.
 - Backups: IndexedDB v2 store `backups`, one snapshot a day, last 7 kept; Collection > Backup saves a JSON file
   (share sheet on iPad) and restores from file/snapshot by adding missing items only. `navigator.storage.persist()`.
 - Hoop: drag it along the surface (tap still sends a fish); spot saved in `settings.hoopPos`.
+
+## Water + glass v0.6 (3D view only)
+- `js/water.js` `Water`: GPU ripple sim (256x128 half-float ping-pong) -> `field` (height + slopes, ripples plus `AMBIENT`
+  waves) -> `caus` (refracted light grid; brightness = cell squeeze). Surface, glass waterline, front lip and caustics
+  all read the same field, so they always agree. Push on it with `drop(x, z, radius, push)`; any `ripple` fx does this.
+- Underside of the surface = `mirror`, a half-size render of the tank from above (total internal reflection), bent by
+  the wave slopes. Every other frame only when frames average over 24 ms.
+- `glass()` refracts the view into `img/room.jpg` (Snell, water absorption, side panes mirror at steep angles).
+- `lightUp(mat)` makes any MeshStandardMaterial catch the caustics in direct light, so shadows stay shadows.
+- Room source: `~/Claude/DoodleReef_Art/room.py` (Blender, real depth of field) -> copy `Room_Blurred.jpg` to `img/room.jpg`.
+- Tapping or dragging on the surface itself makes ripples; above it still feeds.
