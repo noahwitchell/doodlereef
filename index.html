@@ -140,8 +140,9 @@
     <header class="panel-top">
       <div class="seg" id="collSeg">
         <button data-kind="fish" class="on">Fish</button>
-        <button data-kind="decor">Decorations</button>
+        <button data-kind="decor"><span class="lg">Decorations</span><span class="sm">Decor</span></button>
       </div>
+      <button id="visitBtn" class="chip">Visitors</button>
       <button id="backupBtn" class="chip">Backup</button>
       <button id="collClose" class="chip">Close</button>
     </header>
@@ -214,6 +215,46 @@
       <div id="backupFileNote" class="up-next" style="margin: 2px 0 16px"></div>
       <div class="lbl">Daily backups on this device</div>
       <div id="backupList" class="up-list"></div>
+    </div>
+  </div>
+
+  <!-- ============ VISITS ============ -->
+  <div id="sendSheet" class="sheet-wrap hidden">
+    <div class="sheet">
+      <div class="up-head">
+        <div><div id="sendTitle" class="up-title">Send on a visit</div><div id="sendNote" class="up-next"></div></div>
+        <button id="sendClose" class="chip">Close</button>
+      </div>
+      <div class="sheet-row"><img id="sendPic" alt=""></div>
+      <div id="sendAsk">
+        <div class="lbl">Your name, shown while it visits</div>
+        <div class="sheet-row name-row"><input id="fromIn" maxlength="24" placeholder="e.g. Noah"></div>
+        <div class="sheet-row btns"><button id="sendGo" class="chip primary">Make a code</button></div>
+      </div>
+      <div id="sendDone" class="hidden">
+        <div id="sendCode" class="visit-code"></div>
+        <div class="sheet-row btns">
+          <button id="sendCancel" class="chip">Cancel visit</button>
+          <button id="sendCopy" class="chip">Copy</button>
+          <button id="sendShare" class="chip primary">Share</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div id="guestSheet" class="sheet-wrap hidden">
+    <div class="sheet">
+      <div class="up-head">
+        <div><div class="up-title">Visitors</div><div class="up-next">Got a code from a friend? Their fish can stay in your tank for 7 days, then it swims home.</div></div>
+        <button id="guestClose" class="chip">Close</button>
+      </div>
+      <div class="lbl">Visit code</div>
+      <div class="sheet-row name-row">
+        <input id="codeIn" maxlength="7" placeholder="ABC 123" autocapitalize="characters" autocomplete="off" spellcheck="false">
+        <button id="codeGo" class="chip primary">Welcome</button>
+      </div>
+      <div id="guestNote" class="up-next" style="margin: -6px 0 14px"></div>
+      <div class="lbl">Visiting your tank</div>
+      <div id="guestList" class="up-list"></div>
     </div>
   </div>
 

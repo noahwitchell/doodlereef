@@ -921,7 +921,7 @@ export class Tank {
       if (pr.mode === 'fish') {
         const f = pr.f;
         if (pr.pet) { f.petting = false; f.lean = 0; if (!f.action) this.act(f, 'content'); this.heartAt(f); }
-        else if (performance.now() - pr.t0 < 500) this.doMove(f);
+        else if (performance.now() - pr.t0 < 500) { this.doMove(f); this.hooks.onFishTap && this.hooks.onFishTap(f.item); }
       }
       if (pr.mode === 'orn' && e.type === 'pointerup') tapOrnament(this, pr.d);
       if (pr.mode === 'laser') this.laser.on = false;

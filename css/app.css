@@ -105,9 +105,10 @@ button { font: inherit; color: inherit; }
 .card img { width: 100%; height: 96px; object-fit: contain; border-radius: 10px; background: radial-gradient(ellipse at 50% 30%, #2a7896, #113a4e); }
 .card .nm { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; height: 20px; }
 .card .mv { color: var(--dim); font-size: 12px; height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.card .row { display: flex; gap: 4px; }
+.card .row { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
 .card .row .chip { height: 32px; padding: 0 8px; font-size: 13px; flex: 1; }
 .card.resting img { opacity: .45; }
+.card .row .chip.go { border-color: var(--accent); }
 .empty { grid-column: 1 / -1; color: var(--dim); text-align: center; padding: 40px 10px; }
 
 .toast { position: fixed; left: 50%; top: calc(64px + var(--safe-t)); transform: translateX(-50%) translateY(-10px); opacity: 0;
@@ -191,3 +192,12 @@ button { font: inherit; color: inherit; }
 .up-item.locked .pic { filter: grayscale(1) brightness(.5); }
 .unlock-img { display: block; height: 150px; max-width: 100%; margin: 12px auto 4px; object-fit: contain; }
 @media (max-width: 700px) { .card-btn { left: 8px; height: 34px; padding: 0 11px; font-size: 12.5px; } .hint { bottom: calc(58px + var(--safe-b)); } }
+
+/* ---------- visits ---------- */
+.visit-code { font-size: 44px; font-weight: 800; letter-spacing: .12em; text-align: center; margin: 4px 0 14px; font-variant-numeric: tabular-nums;
+  background: var(--panel2); border: 1px solid var(--line); border-radius: 16px; padding: 10px 0; -webkit-user-select: text; user-select: text; }
+#codeIn { text-transform: uppercase; letter-spacing: .14em; font-weight: 700; }
+#codeGo { height: 42px; width: 110px; justify-content: center; flex: none; }
+#sendSheet .btns .chip, #guestSheet .btns .chip { min-width: 100px; justify-content: center; }
+.seg .sm { display: none; }
+@media (max-width: 500px) { .panel-top { height: auto; } .panel-top { gap: 5px; padding-left: 8px; padding-right: 8px; } .panel-top .chip { padding: 0 9px; font-size: 13px; height: 34px; } .panel-top .seg button { padding: 0 10px; font-size: 13px; } .panel-top .seg .lg { display: none; } .panel-top .seg .sm { display: inline; } }

@@ -5,10 +5,11 @@ import { createDrawer } from './draw.js';
 import { Tank } from './tank.js';
 import { ORNAMENTS, ORN } from './ornaments.js';
 import { currentCard, skipCard, finishCard } from './challenges.js';
+import * as V from './visits.js';
 import { DRAG_TOYS, LADDER, SPECIES_LIST, creatureCount, unlocked, nextUp, newlyUnlocked } from './upgrades.js';
 
 const $ = s => document.querySelector(s);
-let items = [];
+let items = [], guests = []; // guests = friends' fish visiting this tank (kept out of the collection and counts)
 const images = new Map();
 
 const pic = src => new Promise(res => { if (!src) return res(null); const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = src; });
@@ -27,6 +28,7 @@ const use3D = settings.view !== '2d';
 const TankClass = use3D ? (await import('./tank3d.js')).Tank3D : Tank;
 const tank = new TankClass($('#tank'), {
   onTouch() { $('#hint').style.opacity = 0; },
+  onFishTap(it) { if (it.visitor) toast(`${it.name} is visiting${it.visitor.from ? ` from ${it.visitor.from}'s tank` : ''} until ${V.day(it.visitor.until)}`); },
   onSelect(d) { for (const id of ['#dSmaller', '#dBigger', '#dFlip', '#dStore']) $(id).disabled = !d; },
   onDecorMoved(item) { store.put(item); },
   onHoopMoved(x, z) { settings.hoopPos = { x, z }; saveSettings(); },
@@ -36,7 +38,7 @@ const tank = new TankClass($('#tank'), {
   onTrick(n) { if (n === 1 || n % 5 === 0) toast(n === 1 ? 'First hoop trick!' : `${n} hoop tricks!`); },
 });
 window.__tank = tank; // debug handle
-function refreshTank() { tank.setItems(items, images); }
+function refreshTank() { tank.setItems([...items.filter(i => !(i.visit && i.visit.state === 'away')), ...guests], images); }
 
 $('#viewBtn').textContent = use3D ? '3D' : '2D';
 $('#viewBtn').onclick = () => { settings.view = use3D ? '2d' : '3d'; saveSettings(); location.reload(); };
@@ -277,13 +279,19 @@ function renderColl() {
   for (const it of mine) {
     const c = document.createElement('div'); c.className = 'card' + (it.inTank ? '' : ' resting');
     c.innerHTML = `<img alt=""><div class="nm"></div><div class="mv"></div><div class="row">
-      <button class="chip tog"></button><button class="chip ed">Edit</button><button class="chip del">Delete</button></div>`;
+      <button class="chip tog"></button><button class="chip ed">Edit</button><button class="chip vis">Visit</button><button class="chip del">Delete</button></div>`;
     c.querySelector('img').src = it.img;
     c.querySelector('.nm').textContent = it.name;
     c.querySelector('.mv').textContent = it.kind === 'fish' ? (it.species && it.species !== 'fish' ? SPECIES_LIST.find(x => x.id === it.species).name + ' · ' : '') + moveLabel(it.move) : it.orn ? 'Ornament' : (it.sway ? 'Sways' : 'Still');
     if (it.orn) c.querySelector('.ed').textContent = 'Paint';
     const tog = c.querySelector('.tog'); tog.textContent = it.inTank ? 'In tank' : 'Resting'; tog.classList.toggle('on', it.inTank);
-    tog.onclick = async () => {
+    const vis = c.querySelector('.vis'), v = it.visit, away = v && v.state === 'away';
+    vis.disabled = it.kind !== 'fish' || away; vis.textContent = v ? (away ? 'Away' : 'Code') : 'Visit'; vis.classList.toggle('go', !!v && !away);
+    vis.onclick = () => openSend(it);
+    c.querySelector('.ed').disabled = c.querySelector('.del').disabled = !!v;
+    if (v) c.querySelector('.mv').textContent = away ? `Visiting${v.host ? ' ' + v.host : ''} until ${V.day(v.until)}` : 'Waiting for your friend';
+    if (away) { c.classList.add('resting'); tog.textContent = 'Call home'; tog.classList.remove('on'); tog.classList.add('go'); tog.onclick = () => callHome(it); }
+    else tog.onclick = async () => {
       it.inTank = !it.inTank; await store.put(it);
       if (it.inTank && it.kind === 'fish') { tank.addFish(it, images.get(it.id)); }
       refreshTank(); renderColl();
@@ -296,6 +304,110 @@ function renderColl() {
     list.appendChild(c);
   }
 }
+
+// ---------- visits ----------
+settings.tankId ||= uid() + uid();
+let sending = null;
+function openSend(it) {
+  sending = it; const v = it.visit;
+  $('#sendPic').src = it.img; $('#fromIn').value = settings.tankName || '';
+  $('#sendTitle').textContent = `Send ${it.name} on a visit`;
+  $('#sendAsk').classList.toggle('hidden', !!v); $('#sendDone').classList.toggle('hidden', !v);
+  $('#sendNote').textContent = v ? `Give your friend this code. They enter it in Doodle Reef: Collection, then Visitors. If nobody opens it by ${V.day(v.pickupBy)}, ${it.name} stays home.`
+    : `${it.name} swims over to a friend's tank for 7 days, then comes home. While it's away it isn't in your tank.`;
+  if (v) $('#sendCode').textContent = V.prettyCode(v.code);
+  $('#sendGo').disabled = false; $('#sendGo').textContent = 'Make a code';
+  $('#sendSheet').classList.remove('hidden');
+}
+$('#sendClose').onclick = () => $('#sendSheet').classList.add('hidden');
+$('#sendGo').onclick = async () => {
+  const it = sending; if (!it) return;
+  settings.tankName = $('#fromIn').value.trim(); saveSettings();
+  $('#sendGo').disabled = true; $('#sendGo').textContent = 'Making…';
+  let r = null; try { r = await V.sendFish(it, settings.tankName); } catch {}
+  if (!r || !r.code) { $('#sendGo').disabled = false; $('#sendGo').textContent = 'Make a code'; return toast(r && r.status === 429 ? 'That is a lot of visits for one day. Try tomorrow.' : "Couldn't reach the reef. Check the internet and try again."); }
+  it.visit = { code: r.code, key: r.key, state: 'waiting', until: null, host: '', pickupBy: r.pickupBy };
+  await store.put(it); openSend(it); if (collOpen) renderColl();
+};
+const shareText = c => `Come meet my fish in Doodle Reef! Open Doodle Reef, tap Collection, then Visitors, and enter ${V.prettyCode(c)}. Or open ${V.shareLink(c)}`;
+$('#sendCopy').onclick = async () => { try { await navigator.clipboard.writeText(shareText(sending.visit.code)); toast('Copied'); } catch { toast("Couldn't copy. Write the code down instead."); } };
+$('#sendShare').onclick = async () => {
+  const t = shareText(sending.visit.code);
+  if (navigator.share) { try { await navigator.share({ text: t }); } catch {} } else $('#sendCopy').onclick();
+};
+$('#sendCancel').onclick = async () => {
+  const it = sending; if (!it || !it.visit) return;
+  try { await V.goHome(it.visit.code, { key: it.visit.key }); } catch {}
+  it.visit = null; await store.put(it); $('#sendSheet').classList.add('hidden'); if (collOpen) renderColl(); toast(`${it.name} is staying home`);
+};
+async function callHome(it) {
+  if (!confirm(`Call ${it.name} home now? The visit ends for your friend too.`)) return;
+  try { await V.goHome(it.visit.code, { key: it.visit.key }); } catch {}
+  welcomeBack(it, it.visit.host);
+}
+async function welcomeBack(it, host) {
+  it.visit = null; await store.put(it);
+  if (it.inTank) tank.addFish(it, images.get(it.id));
+  refreshTank(); if (collOpen) renderColl(); sparkles();
+  toast(`${it.name} is back${host ? ` from visiting ${host}'s tank` : ''}!`);
+}
+const sparkles = () => { if (tank.sparkle) for (let i = 0; i < 4; i++) setTimeout(() => tank.sparkle(tank.W * (.2 + i * .2), tank.H * .4, 14), i * 120); };
+
+$('#visitBtn').onclick = () => { renderGuests(); $('#guestSheet').classList.remove('hidden'); };
+$('#guestClose').onclick = () => $('#guestSheet').classList.add('hidden');
+$('#codeIn').oninput = () => { const c = V.cleanCode($('#codeIn').value); $('#codeIn').value = c.length > 3 ? V.prettyCode(c) : c; $('#codeGo').disabled = c.length !== 6 || guests.length >= V.MAX_GUESTS; };
+$('#codeGo').onclick = () => welcome(V.cleanCode($('#codeIn').value));
+function renderGuests() {
+  const full = guests.length >= V.MAX_GUESTS;
+  $('#codeIn').disabled = full; $('#codeIn').oninput();
+  $('#guestNote').textContent = full ? `Your tank has ${V.MAX_GUESTS} visitors, the most it can host. Send one home to make room.` : '';
+  const el = $('#guestList'); el.innerHTML = '';
+  if (!guests.length) { el.innerHTML = '<div class="up-next">No visitors right now.</div>'; return; }
+  for (const g of guests) {
+    const d = document.createElement('div'); d.className = 'up-item';
+    d.innerHTML = '<img class="pic" alt=""><div class="tx"><div class="nm"></div><div class="bl"></div></div><button class="chip">Send home</button>';
+    d.querySelector('img').src = g.img; d.querySelector('.nm').textContent = g.name;
+    const n = V.daysLeft(g.visitor.until);
+    d.querySelector('.bl').textContent = `${g.visitor.from ? `From ${g.visitor.from} · ` : ''}until ${V.day(g.visitor.until)} (${n} day${n > 1 ? 's' : ''})`;
+    d.querySelector('button').onclick = async () => {
+      if (!confirm(`Send ${g.name} home early?`)) return;
+      try { await V.goHome(g.visitor.code, { token: settings.tankId }); } catch {}
+      await dropGuest(g); toast(`${g.name} swam home`);
+    };
+    el.appendChild(d);
+  }
+}
+async function dropGuest(g) { await store.del(g.id); guests = guests.filter(x => x !== g); images.delete(g.id); refreshTank(); renderGuests(); }
+async function welcome(code) {
+  if (code.length !== 6) return;
+  if (guests.some(g => g.visitor.code === code)) return toast("That fish is already visiting you");
+  if (items.some(i => i.visit && i.visit.code === code)) return toast("That's your own fish's code. Send it to a friend!");
+  if (guests.length >= V.MAX_GUESTS) return toast('Your tank already has 3 visitors');
+  $('#codeGo').disabled = true; $('#codeGo').textContent = 'Opening…';
+  let r = null; try { r = await V.claim(code, settings.tankId, settings.tankName || ''); } catch {}
+  $('#codeGo').textContent = 'Welcome'; $('#codeIn').oninput();
+  if (!r) return toast("Couldn't reach the reef. Check the internet and try again.");
+  if (!r.fish) return toast(r.state === 'taken' ? 'That fish is already visiting someone else' : r.state === 'home' ? 'That visit is over. The fish went home.' : "That code didn't work. Check the letters?");
+  const g = V.guestFrom(code, r); await store.put(g); guests.push(g); await loadImg(g);
+  $('#codeIn').value = ''; $('#guestSheet').classList.add('hidden'); $('#collPanel').classList.add('hidden'); collOpen = false; show('tank');
+  tank.addFish(g, images.get(g.id)); refreshTank(); sparkles();
+  toast(`${g.name} came to visit${g.visitor.from ? ` from ${g.visitor.from}'s tank` : ''}!`);
+}
+let checking = false;
+async function checkVisits() {
+  if (checking || (!guests.length && !items.some(i => i.visit))) return; checking = true;
+  try {
+    const ch = await V.checkAll(items, guests, settings.tankId);
+    for (const it of ch.left) { await store.put(it); toast(`${it.name} swam off to visit${it.visit.host ? ` ${it.visit.host}'s tank` : ' your friend'}!`); }
+    if (ch.left.length) { refreshTank(); sparkles(); }
+    for (const it of ch.unclaimed) { await store.put(it); toast(`Nobody opened ${it.name}'s code, so it stayed home`); }
+    for (const it of ch.back) { const h = it._host; delete it._host; await welcomeBack(it, h); }
+    for (const g of ch.gone) { await dropGuest(g); toast(`${g.name} swam home${g.visitor.from ? ` to ${g.visitor.from}'s tank` : ''}`); }
+    if (collOpen && (ch.left.length || ch.unclaimed.length)) renderColl();
+  } finally { checking = false; }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVisits(); });
+setInterval(() => { if (!document.hidden) checkVisits(); }, 18e4);
 
 // ---------- music ----------
 const music = createMusic();
@@ -378,7 +490,7 @@ $('#backupFile').onchange = async e => {
 // ---------- boot ----------
 document.addEventListener('gesturestart', e => e.preventDefault());
 (async () => {
-  items = await store.all();
+  const all = await store.all(); guests = all.filter(i => i.visitor); items = all.filter(i => !i.visitor);
   if (!items.length && !settings.seeded) {
     items = starterItems();
     for (const it of items) await store.put(it);
@@ -393,6 +505,9 @@ document.addEventListener('gesturestart', e => e.preventDefault());
   // ask the browser to keep our data, then a backup now (if due) and every hour after
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   autoBackup(); setInterval(autoBackup, 36e5);
+  await checkVisits();
+  const link = V.cleanCode(new URLSearchParams(location.search).get('visit'));
+  if (link) { history.replaceState(null, '', location.pathname); if (link.length === 6) welcome(link); }
 })();
 
 if ('serviceWorker' in navigator && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') navigator.serviceWorker.register('sw.js');

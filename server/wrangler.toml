@@ -1,0 +1,12 @@
+name = "doodlereef-visits"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "doodlereef-visits"
+database_id = "4de1891c-0bd2-40c6-919e-db30739c050a"
+
+[triggers]
+crons = ["17 4 * * *"] # daily: forget finished visits

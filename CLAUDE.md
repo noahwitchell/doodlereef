@@ -80,3 +80,15 @@ smooth, soft, painterly look on purpose.
 - Night glow brush (tool `night`): own visible layer `nite` above the paint, never in `item.img`; saved as `item.night`,
   trimmed to the drawing's shape, zero light by day (`img.dark`). The eraser rubs out both layers.
 - Drag toys (wand, laser, current) are exclusive (`DRAG_TOYS`). `tank.flow` pushes things, `tank.lean` bends plants.
+
+## Fish visits (v0.9)
+- Server: `server/worker.js` = Cloudflare Worker `doodlereef-visits` (https://doodlereef-visits.noahschmoah.workers.dev) + D1
+  database `doodlereef-visits` (`server/schema.sql`). Noah's Cloudflare account; this Mac's wrangler is already logged in.
+  Deploy: `cd server && npx wrangler deploy` (if npm's cache gives EACCES, set `npm_config_cache` to a scratch folder).
+  Daily cron clears finished fish. Limits: 1.6 MB a fish, 25 sends per IP per day, 2 days to pick up, 7-day visits.
+- One code = one tank: claim is a single `UPDATE ... WHERE state='waiting'` (KV was tried first: not consistent enough).
+- App: `js/visits.js` (API + `checkAll`), wiring in app.js. Own fish: `item.visit {code,key,state waiting|away,until,host}`;
+  away fish are filtered out of the tank. Guests: items with `item.visitor`, kept out of `items` (collection, counts,
+  backups). Token = `settings.tankId`; sender name = `settings.tankName`. Checks on load, on return to the app, every 3 min.
+- Links `?visit=CODE` only reach Safari's copy of the app on iPad (Home Screen apps keep separate storage), so the share
+  text also explains entering the code in Collection > Visitors.
